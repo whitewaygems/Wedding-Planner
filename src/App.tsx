@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { auth, signInWithGoogle, signOutUser, testFirestoreConnection } from './lib/firebase';
+import { auth, formatAuthError, signInWithGoogle, signOutUser, testFirestoreConnection } from './lib/firebase';
 import {
   batchAddGuests,
   createInviteCode,
@@ -552,12 +552,7 @@ function WeddingPlannerApp() {
           try {
             await signInWithGoogle();
           } catch (err) {
-            const msg = err instanceof Error ? err.message : '';
-            if (msg.includes('popup-closed-by-user')) {
-              setAuthError('คุณปิดหน้าต่างเข้าสู่ระบบ Google ก่อนดำเนินการเสร็จสิ้น กรุณาลองใหม่อีกครั้ง');
-            } else {
-              setAuthError('ไม่สามารถเข้าสู่ระบบด้วย Google ได้ในขณะนี้ กรุณาอนุญาตป๊อปอัปและลองใหม่อีกครั้ง');
-            }
+            setAuthError(formatAuthError(err));
           }
         }}
       />

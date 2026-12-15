@@ -75,10 +75,50 @@ export async function testFirestoreConnection(): Promise<boolean> {
   }
 }
 
+export function formatAuthError(error: unknown): string {
+  const errObj = error as { code?: string; message?: string } | null;
+  const code = errObj?.code || '';
+  const message = errObj?.message || '';
+  const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+
+  if (code === 'auth/popup-closed-by-user' || message.includes('popup-closed-by-user')) {
+    return 'คุณปิดหน้าต่างเข้าสู่ระบบ Google ก่อนดำเนินการเสร็จสิ้น กรุณาลองใหม่อีกครั้ง';
+  }
+  if (code === 'auth/cancelled-popup-request') {
+    return 'มีหน้าต่างเข้าสู่ระบบ Google เปิดอยู่แล้ว กรุณารอสักครู่แล้วกดลองใหม่อีกครั้ง';
+  }
+  if (code === 'auth/popup-blocked' || message.includes('popup-blocked')) {
+    return 'เบราว์เซอร์บล็อกหน้าต่างป๊อปอัป กรุณาอนุญาตป๊อปอัป (Pop-ups) ที่แถบที่อยู่ด้านบนของเบราว์เซอร์ หรือเปิดเว็บนี้ในแท็บใหม่แล้วลองอีกครั้ง';
+  }
+  if (code === 'auth/unauthorized-domain' || message.includes('unauthorized-domain')) {
+    return `โดเมน "${hostname}" ยังไม่ได้รับอนุญาตใน Firebase Authentication กรุณาเพิ่มโดเมนนี้ที่ Firebase Console > Authentication > Settings > Authorized domains (รหัส: auth/unauthorized-domain)`;
+  }
+  if (code === 'auth/operation-not-allowed' || message.includes('operation-not-allowed')) {
+    return 'ยังไม่ได้เปิดใช้งาน Google Sign-In ใน Firebase Console กรุณาไปที่ Authentication > Sign-in method แล้วเปิดใช้ผู้ให้บริการ Google (รหัส: auth/operation-not-allowed)';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ Google ได้ กรุณาตรวจสอบอินเทอร์เน็ตหรือปิดตัวบล็อกโฆษณา/ส่วนขยายชั่วคราวแล้วลองใหม่ (รหัส: auth/network-request-failed)';
+  }
+  if (code === 'auth/web-storage-unsupported' || code === 'auth/operation-not-supported-in-this-environment') {
+    return 'เบราว์เซอร์ปิดกั้นคุกกี้หรือการจัดเก็บข้อมูลในกรอบหน้าต่างนี้ กรุณาเปิดแอปในแท็บเบราว์เซอร์ใหม่โดยตรง (ไม่ใช่โหมดไม่ระบุตัวตน) แล้วลองอีกครั้ง';
+  }
+  if (code === 'auth/internal-error') {
+    return 'เกิดข้อผิดพลาดระหว่างเชื่อมต่อป๊อปอัป Google Sign-In กรุณาเปิดแอปในแท็บใหม่โดยตรงและอนุญาตคุกกี้บุคคลที่สาม/ป๊อปอัป แล้วลองอีกครั้ง (รหัส: auth/internal-error)';
+  }
+  const detail = code ? ` (${code})` : '';
+  return `ไม่สามารถเข้าสู่ระบบด้วย Google ได้ในขณะนี้${detail} กรุณาอนุญาตป๊อปอัป หรือเปิดหน้านี้ในแท็บเบราว์เซอร์ใหม่แล้วลองอีกครั้ง`;
+}
+
 export async function signInWithGoogle() {
-  return signInWithPopup(auth, googleProvider);
+  try {
+    return await signInWithPopup(auth, googleProvider);
+  } catch (error) {
+    console.error('Google Sign-In Error:', error);
+    throw error;
+  }
 }
 
 export async function signOutUser() {
   return signOut(auth);
 }
+

@@ -73,8 +73,20 @@ export function AuthWelcomeView({
               </p>
 
               {error && (
-                <div className="mt-5">
+                <div className="mt-5 space-y-2.5">
                   <InlineAlert tone="error" message={error} />
+                  <p className="text-xs text-[#6B6058] leading-relaxed">
+                    หากใช้งานผ่านหน้าต่างตัวอย่าง (Preview) หรือเบราว์เซอร์บล็อกป๊อปอัป แนะนำให้{' '}
+                    <a
+                      href={typeof window !== 'undefined' ? window.location.href : '/'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[#964B5B] underline font-medium hover:text-[#7F3D4B]"
+                    >
+                      เปิดเว็บไซต์นี้ในแท็บใหม่โดยตรง
+                    </a>{' '}
+                    แล้วกดเข้าสู่ระบบด้วย Google อีกครั้ง
+                  </p>
                 </div>
               )}
 
