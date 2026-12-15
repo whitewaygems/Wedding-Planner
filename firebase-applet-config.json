@@ -1,12 +1,12 @@
 {
-  "projectId": "industrial-engine-3v85f",
-  "appId": "1:141731511421:web:be097215fd5559a6a44514",
-  "apiKey": "AIzaSyAOA-gd9EMm7eVBwwIvb_rwtPB4PrbAoQU",
-  "authDomain": "industrial-engine-3v85f.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-05e5719e-31b8-48c6-b522-dd8832597352",
-  "storageBucket": "industrial-engine-3v85f.firebasestorage.app",
-  "messagingSenderId": "141731511421",
+  "projectId": "weddingplanner-db98e",
+  "appId": "1:578103428576:web:66d1f704c0668368c1d785",
+  "apiKey": "AIzaSyDosGMdBHIv4PhBMVManz7niMXkmH6kPQI",
+  "authDomain": "weddingplanner-db98e.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "weddingplanner-db98e.firebasestorage.app",
+  "messagingSenderId": "578103428576",
   "measurementId": "",
-  "oAuthClientId": "141731511421-c3u75m6t2cfd03gb1286lmdthpg37iob.apps.googleusercontent.com",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }
