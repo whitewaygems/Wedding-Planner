@@ -55,6 +55,10 @@ export type NavSection =
   | 'auspicious'
   | 'budget'
   | 'guests'
+  | 'helpers'
+  | 'travel-lodging'
+  | 'shot-list'
+  | 'morning-prep'
   | 'invitation'
   | 'vendors'
   | 'wedding-day'
@@ -62,6 +66,35 @@ export type NavSection =
   | 'post-wedding'
   | 'team'
   | 'settings';
+
+export type HelperStatus = 'invited' | 'accepted' | 'declined';
+export type LodgingPayer = 'couple' | 'guest' | 'family';
+export type PhotoShotKind = 'shot' | 'family-set';
+export type PhotoShotPhase =
+  | 'prep'
+  | 'khan-maak'
+  | 'ceremony'
+  | 'family'
+  | 'reception'
+  | 'closing';
+export type PhotoPriority = 'must' | 'nice';
+export type PhotoShotStatus = 'pending' | 'done';
+export type MorningPrepKind = 'activity' | 'packing';
+export type MorningPrepParty = 'party1' | 'party2';
+export type PostDocStatus = 'not_prepared' | 'prepared' | 'done';
+export type PostDocOwnerParty = 'party1' | 'party2' | 'both';
+export type PostDocCategory =
+  | 'เปลี่ยนชื่อสกุล (ถ้าต้องการ)'
+  | 'ทะเบียนบ้านและสถานภาพ'
+  | 'บัตรประชาชน'
+  | 'หนังสือเดินทาง/วีซ่า (ถ้ามี)'
+  | 'ธนาคารและบัตร'
+  | 'ประกัน'
+  | 'สิทธิ์สวัสดิการและนายจ้าง'
+  | 'ภาษี'
+  | 'ยานพาหนะ'
+  | 'ที่อยู่อาศัย/สัญญาเช่า'
+  | 'บัญชีออนไลน์';
 
 export interface CateringExtraCost {
   id: string;
@@ -108,6 +141,11 @@ export interface WeddingDoc {
   estimatedGuests: number;
   spouseNationality: SpouseNationality;
   selectedCeremonies: string[];
+  photoCautionNotes?: string;
+  morningTargetTime?: string; // HH:MM
+  morningSourceAuspiciousId?: string;
+  morningVendorReadyTime?: string; // HH:MM
+  hiddenPostDocCategories?: string[];
   ownerId: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -365,6 +403,124 @@ export interface PostWeddingItem {
   updatedAt?: unknown;
 }
 
+// Feature #5: ทีมผู้ช่วยงาน (Internal Helpers Roster — no login required)
+export interface HelperItem {
+  id: string;
+  name: string;
+  side: string;
+  role: string;
+  phone: string;
+  duties: string;
+  meetingTime: string; // HH:MM
+  meetingEndTime: string; // HH:MM or ''
+  meetingPoint: string;
+  dressCode: string;
+  status: HelperStatus;
+  ceremonyIds: string[];
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+// Feature #6: ที่พักและการเดินทางของญาติต่างจังหวัด
+export interface TravelGroupItem {
+  id: string;
+  groupName: string;
+  linkedGuestIds: string[];
+  adultsCount: number;
+  childrenCount: number;
+  needsLodging: boolean;
+  hotelName: string;
+  roomDetail: string;
+  checkInDate: string; // YYYY-MM-DD or ''
+  checkOutDate: string; // YYYY-MM-DD or ''
+  lodgingCost: number;
+  lodgingPayer: LodgingPayer;
+  travelMethod: string;
+  arrivalDate: string; // YYYY-MM-DD or ''
+  arrivalTime: string; // HH:MM or ''
+  arrivalLocation: string;
+  needsShuttle: boolean;
+  vehiclePlateParking: string;
+  caretakerHelperId: string;
+  caretakerName: string;
+  specialNeeds: string[];
+  notes: string;
+  budgetSyncedLodgingId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ShuttleItem {
+  id: string;
+  date: string; // YYYY-MM-DD or ''
+  time: string; // HH:MM
+  origin: string;
+  destination: string;
+  seatCapacity: number;
+  driverOrCompany: string;
+  driverPhone: string;
+  cost: number;
+  payer: 'couple' | 'other';
+  assignedGroupIds: string[];
+  notes: string;
+  budgetSyncedId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+// Feature #7: Shot list ช่างภาพ (No photo uploads)
+export interface PhotoShotItem {
+  id: string;
+  kind: PhotoShotKind;
+  phase: PhotoShotPhase;
+  title: string;
+  ceremonyOrTime: string;
+  people: string[];
+  location: string;
+  priority: PhotoPriority;
+  photographerNotes: string;
+  callerName: string;
+  status: PhotoShotStatus;
+  order: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+// Feature #8: ตารางเตรียมตัวเช้าวันงาน
+export interface MorningPrepItem {
+  id: string;
+  kind: MorningPrepKind;
+  party: MorningPrepParty;
+  title: string;
+  durationMinutes: number;
+  bufferMinutes: number;
+  owner: string;
+  location: string;
+  itemsNeeded: string;
+  notes: string;
+  checked: boolean;
+  order: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+// Feature #9: เอกสารและสิ่งที่ต้องทำหลังแต่ง (Strictly NO ID/passport numbers or document uploads)
+export interface PostDocItem {
+  id: string;
+  category: PostDocCategory;
+  title: string;
+  ownerParty: PostDocOwnerParty;
+  agency: string;
+  requiredDocsText: string;
+  dueDate: string; // YYYY-MM-DD or ''
+  status: PostDocStatus;
+  officialUrl: string;
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface PublicScheduleEntry {
   time: string;
   title: string;
@@ -501,4 +657,45 @@ export const TASK_PHASES: { id: TaskPhase; label: string; monthsBefore: number }
   { id: '1w', label: '1 สัปดาห์', monthsBefore: 0.25 },
   { id: 'wedding-day', label: 'วันงาน', monthsBefore: 0 },
   { id: 'post-wedding', label: 'หลังงาน', monthsBefore: -0.5 },
+];
+
+export const HELPER_ROLES: string[] = [
+  'เพื่อนเจ้าบ่าว/เจ้าสาว',
+  'ผู้ถือพานขันหมาก',
+  'ผู้ช่วยครอบครัว',
+  'ผู้ต้อนรับ',
+  'ผู้ดูแลผู้ใหญ่',
+  'ผู้ดูแลของและซอง',
+  'ผู้ประสานงานคิว/ภาพ',
+  'บทบาทอื่น ๆ',
+];
+
+export const SPECIAL_NEEDS_OPTIONS: string[] = [
+  'ผู้สูงอายุ',
+  'ผู้ใช้วีลแชร์',
+  'ผู้ที่เดินยาก',
+  'เด็กเล็ก',
+];
+
+export const PHOTO_SHOT_PHASES: { id: PhotoShotPhase; label: string }[] = [
+  { id: 'prep', label: 'เตรียมตัว' },
+  { id: 'khan-maak', label: 'ขบวนขันหมาก' },
+  { id: 'ceremony', label: 'พิธีการ' },
+  { id: 'family', label: 'ครอบครัว' },
+  { id: 'reception', label: 'งานเลี้ยง' },
+  { id: 'closing', label: 'ปิดงาน' },
+];
+
+export const POST_DOC_CATEGORIES: PostDocCategory[] = [
+  'เปลี่ยนชื่อสกุล (ถ้าต้องการ)',
+  'ทะเบียนบ้านและสถานภาพ',
+  'บัตรประชาชน',
+  'หนังสือเดินทาง/วีซ่า (ถ้ามี)',
+  'ธนาคารและบัตร',
+  'ประกัน',
+  'สิทธิ์สวัสดิการและนายจ้าง',
+  'ภาษี',
+  'ยานพาหนะ',
+  'ที่อยู่อาศัย/สัญญาเช่า',
+  'บัญชีออนไลน์',
 ];

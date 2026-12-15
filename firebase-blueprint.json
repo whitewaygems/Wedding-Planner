@@ -32,6 +32,11 @@
         "estimatedGuests": { "type": "number" },
         "spouseNationality": { "type": "string", "enum": ["thai-thai", "thai-foreign", "foreign-foreign"] },
         "selectedCeremonies": { "type": "array" },
+        "photoCautionNotes": { "type": "string", "maxLength": 1500 },
+        "morningTargetTime": { "type": "string", "maxLength": 16 },
+        "morningSourceAuspiciousId": { "type": "string", "maxLength": 128 },
+        "morningVendorReadyTime": { "type": "string", "maxLength": 16 },
+        "hiddenPostDocCategories": { "type": "array" },
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -290,6 +295,143 @@
       },
       "required": ["kind", "title", "done", "createdAt", "updatedAt"]
     },
+    "Helper": {
+      "title": "Helper",
+      "description": "Private internal wedding helper roster entry (no login required).",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "side": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "duties": { "type": "string", "maxLength": 1000 },
+        "meetingTime": { "type": "string", "maxLength": 16 },
+        "meetingEndTime": { "type": "string", "maxLength": 16 },
+        "meetingPoint": { "type": "string", "maxLength": 200 },
+        "dressCode": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["invited", "accepted", "declined"] },
+        "ceremonyIds": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "role", "status", "ceremonyIds", "createdAt", "updatedAt"]
+    },
+    "TravelGroup": {
+      "title": "TravelGroup",
+      "description": "Private out-of-town guest/family lodging and travel logistics.",
+      "type": "object",
+      "properties": {
+        "groupName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "linkedGuestIds": { "type": "array" },
+        "adultsCount": { "type": "number" },
+        "childrenCount": { "type": "number" },
+        "needsLodging": { "type": "boolean" },
+        "hotelName": { "type": "string", "maxLength": 200 },
+        "roomDetail": { "type": "string", "maxLength": 200 },
+        "checkInDate": { "type": "string", "maxLength": 32 },
+        "checkOutDate": { "type": "string", "maxLength": 32 },
+        "lodgingCost": { "type": "number" },
+        "lodgingPayer": { "type": "string", "enum": ["couple", "guest", "family"] },
+        "travelMethod": { "type": "string", "maxLength": 120 },
+        "arrivalDate": { "type": "string", "maxLength": 32 },
+        "arrivalTime": { "type": "string", "maxLength": 16 },
+        "arrivalLocation": { "type": "string", "maxLength": 200 },
+        "needsShuttle": { "type": "boolean" },
+        "vehiclePlateParking": { "type": "string", "maxLength": 160 },
+        "caretakerHelperId": { "type": "string", "maxLength": 128 },
+        "caretakerName": { "type": "string", "maxLength": 120 },
+        "specialNeeds": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "budgetSyncedLodgingId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["groupName", "linkedGuestIds", "adultsCount", "childrenCount", "needsLodging", "lodgingCost", "lodgingPayer", "needsShuttle", "specialNeeds", "createdAt", "updatedAt"]
+    },
+    "Shuttle": {
+      "title": "Shuttle",
+      "description": "Private shuttle vehicle schedule and passenger group assignments.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "maxLength": 32 },
+        "time": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "origin": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "destination": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "seatCapacity": { "type": "number" },
+        "driverOrCompany": { "type": "string", "maxLength": 160 },
+        "driverPhone": { "type": "string", "maxLength": 40 },
+        "cost": { "type": "number" },
+        "payer": { "type": "string", "enum": ["couple", "other"] },
+        "assignedGroupIds": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "budgetSyncedId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["time", "origin", "destination", "seatCapacity", "cost", "payer", "assignedGroupIds", "createdAt", "updatedAt"]
+    },
+    "PhotoShot": {
+      "title": "PhotoShot",
+      "description": "Private photographer shot list item or ordered family photo set (no image uploads).",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["shot", "family-set"] },
+        "phase": { "type": "string", "enum": ["prep", "khan-maak", "ceremony", "family", "reception", "closing"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "ceremonyOrTime": { "type": "string", "maxLength": 120 },
+        "people": { "type": "array" },
+        "location": { "type": "string", "maxLength": 200 },
+        "priority": { "type": "string", "enum": ["must", "nice"] },
+        "photographerNotes": { "type": "string", "maxLength": 1000 },
+        "callerName": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "done"] },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "phase", "title", "people", "priority", "status", "order", "createdAt", "updatedAt"]
+    },
+    "MorningPrepItem": {
+      "title": "MorningPrepItem",
+      "description": "Private morning preparation reverse-timeline step or morning packing essential.",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["activity", "packing"] },
+        "party": { "type": "string", "enum": ["party1", "party2"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "durationMinutes": { "type": "number" },
+        "bufferMinutes": { "type": "number" },
+        "owner": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 200 },
+        "itemsNeeded": { "type": "string", "maxLength": 400 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "checked": { "type": "boolean" },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "party", "title", "durationMinutes", "bufferMinutes", "checked", "order", "createdAt", "updatedAt"]
+    },
+    "PostDocItem": {
+      "title": "PostDocItem",
+      "description": "Private post-wedding document & administrative task tracker (status only, zero ID/passport numbers or file uploads).",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "ownerParty": { "type": "string", "enum": ["party1", "party2", "both"] },
+        "agency": { "type": "string", "maxLength": 160 },
+        "requiredDocsText": { "type": "string", "maxLength": 1000 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "status": { "type": "string", "enum": ["not_prepared", "prepared", "done"] },
+        "officialUrl": { "type": "string", "maxLength": 600 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "title", "ownerParty", "status", "createdAt", "updatedAt"]
+    },
     "PublicInvitation": {
       "title": "PublicInvitation",
       "description": "Strictly isolated public wedding invitation data supporting TH/EN text, themes, gift QR toggle, and custom RSVP questions.",
@@ -432,6 +574,30 @@
     "/weddings/{weddingId}/postItems/{itemId}": {
       "schema": { "$ref": "#/entities/PostWeddingItem" },
       "description": "Registration and post-wedding checklist items."
+    },
+    "/weddings/{weddingId}/helpers/{helperId}": {
+      "schema": { "$ref": "#/entities/Helper" },
+      "description": "Private internal wedding helpers roster."
+    },
+    "/weddings/{weddingId}/travelGroups/{groupId}": {
+      "schema": { "$ref": "#/entities/TravelGroup" },
+      "description": "Private out-of-town family lodging and travel records."
+    },
+    "/weddings/{weddingId}/shuttles/{shuttleId}": {
+      "schema": { "$ref": "#/entities/Shuttle" },
+      "description": "Private shuttle schedule and group assignments."
+    },
+    "/weddings/{weddingId}/photoShots/{shotId}": {
+      "schema": { "$ref": "#/entities/PhotoShot" },
+      "description": "Private photographer shot list and ordered family photo sets."
+    },
+    "/weddings/{weddingId}/morningPrepItems/{itemId}": {
+      "schema": { "$ref": "#/entities/MorningPrepItem" },
+      "description": "Private morning preparation reverse timeline activities and packing items."
+    },
+    "/weddings/{weddingId}/postDocItems/{itemId}": {
+      "schema": { "$ref": "#/entities/PostDocItem" },
+      "description": "Private post-wedding documents and administrative checklist items (no ID/passport numbers or uploads)."
     },
     "/publicInvitations/{weddingId}": {
       "schema": { "$ref": "#/entities/PublicInvitation" },

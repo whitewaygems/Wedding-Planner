@@ -35,6 +35,12 @@ test('every collection path in firebase-blueprint.json is secured in firestore.r
     'match /scheduleItems/{itemId}',
     'match /dayOps/{docId}',
     'match /postItems/{itemId}',
+    'match /helpers/{helperId}',
+    'match /travelGroups/{groupId}',
+    'match /shuttles/{shuttleId}',
+    'match /photoShots/{shotId}',
+    'match /morningPrepItems/{itemId}',
+    'match /postDocItems/{itemId}',
     'match /publicInvitations/{weddingId}',
     'match /rsvps/{rsvpId}',
     'match /guestbook/{wishId}',
@@ -73,4 +79,13 @@ test('upgraded domain schemas, new private subcollections, and Dirty Dozen defen
   assert.match(rules, /match \/auspiciousItems\/\{itemId\}[\s\S]*?allow get: if isValidId\(weddingId\) && isValidId\(itemId\) && isWeddingMember\(weddingId\);/);
   assert.match(rules, /data\.status in \['not_prepared', 'prepared', 'handed'\]/);
   assert.match(rules, /data\.kind in \['auspicious', 'convenient'\]/);
+
+  // Features #5-#9 strictly private RBAC & zero PII document fields
+  assert.match(rules, /match \/helpers\/\{helperId\}[\s\S]*?allow get: if isValidId\(weddingId\) && isValidId\(helperId\) && isWeddingMember\(weddingId\);/);
+  assert.match(rules, /match \/travelGroups\/\{groupId\}[\s\S]*?allow get: if isValidId\(weddingId\) && isValidId\(groupId\) && isWeddingMember\(weddingId\);/);
+  assert.match(rules, /match \/shuttles\/\{shuttleId\}[\s\S]*?allow get: if isValidId\(weddingId\) && isValidId\(shuttleId\) && isWeddingMember\(weddingId\);/);
+  assert.match(rules, /match \/photoShots\/\{shotId\}[\s\S]*?allow get: if isValidId\(weddingId\) && isValidId\(shotId\) && isWeddingMember\(weddingId\);/);
+  assert.match(rules, /match \/morningPrepItems\/\{itemId\}[\s\S]*?allow get: if isValidId\(weddingId\) && isValidId\(itemId\) && isWeddingMember\(weddingId\);/);
+  assert.match(rules, /match \/postDocItems\/\{itemId\}[\s\S]*?allow get: if isValidId\(weddingId\) && isValidId\(itemId\) && isWeddingMember\(weddingId\);/);
+  assert.doesNotMatch(rules, /idCardNumber|nationalId|passportNumber|documentFileUrl/);
 });

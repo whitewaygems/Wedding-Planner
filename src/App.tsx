@@ -36,16 +36,22 @@ import {
   DayOpItem,
   GuestbookWishDoc,
   GuestItem,
+  HelperItem,
   InviteCodeDoc,
   MemberRole,
+  MorningPrepItem,
   NavSection,
   OutboundEnvelopeItem,
+  PhotoShotItem,
+  PostDocItem,
   PostWeddingItem,
   PublicInvitationDoc,
   PublicRsvpDoc,
   ScheduleItem,
   SeatingTable,
+  ShuttleItem,
   TaskItem,
+  TravelGroupItem,
   UserMembership,
   VendorItem,
   WeddingDoc,
@@ -73,6 +79,10 @@ import { CeremoniesView } from './components/views/CeremoniesView';
 import { AuspiciousScheduleView } from './components/views/AuspiciousScheduleView';
 import { BudgetView } from './components/views/BudgetView';
 import { GuestsView } from './components/views/GuestsView';
+import { HelpersView } from './components/views/HelpersView';
+import { TravelLodgingView } from './components/views/TravelLodgingView';
+import { ShotListView } from './components/views/ShotListView';
+import { MorningPrepView } from './components/views/MorningPrepView';
 import { InvitationEditorView } from './components/views/InvitationEditorView';
 import { PublicInvitationPage } from './components/views/PublicInvitationPage';
 import { VendorsView } from './components/views/VendorsView';
@@ -95,6 +105,12 @@ const EMPTY_WORKSPACE: WorkspaceState = {
   scheduleItems: [],
   dayOps: [],
   postItems: [],
+  helpers: [],
+  travelGroups: [],
+  shuttles: [],
+  photoShots: [],
+  morningPrepItems: [],
+  postDocItems: [],
   invitation: null,
   rsvps: [],
   guestbook: [],
@@ -161,6 +177,12 @@ function createLocalTemplateWorkspace(input: CreateWeddingInput): WorkspaceState
       ...p,
       id: generateSecureId(10),
     })),
+    helpers: [],
+    travelGroups: [],
+    shuttles: [],
+    photoShots: [],
+    morningPrepItems: [],
+    postDocItems: [],
     invitation: {
       weddingId,
       theme: 'rose-cream',
@@ -231,6 +253,7 @@ function WeddingPlannerApp() {
   );
   const [showOnboarding, setShowOnboarding] = useState(autostartParam === 'onboarding');
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
+  const [postWeddingInitialTab, setPostWeddingInitialTab] = useState<'overview' | 'docs'>('overview');
   const [activeInvites, setActiveInvites] = useState<InviteCodeDoc[]>([]);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
@@ -423,6 +446,42 @@ function WeddingPlannerApp() {
         `weddings/${activeWeddingId}/postItems`,
         100,
         (postItems) => setWorkspace((prev) => ({ ...prev, postItems })),
+        onSubError
+      ),
+      subscribeSubcollection<HelperItem>(
+        `weddings/${activeWeddingId}/helpers`,
+        150,
+        (helpers) => setWorkspace((prev) => ({ ...prev, helpers })),
+        onSubError
+      ),
+      subscribeSubcollection<TravelGroupItem>(
+        `weddings/${activeWeddingId}/travelGroups`,
+        150,
+        (travelGroups) => setWorkspace((prev) => ({ ...prev, travelGroups })),
+        onSubError
+      ),
+      subscribeSubcollection<ShuttleItem>(
+        `weddings/${activeWeddingId}/shuttles`,
+        100,
+        (shuttles) => setWorkspace((prev) => ({ ...prev, shuttles })),
+        onSubError
+      ),
+      subscribeSubcollection<PhotoShotItem>(
+        `weddings/${activeWeddingId}/photoShots`,
+        250,
+        (photoShots) => setWorkspace((prev) => ({ ...prev, photoShots })),
+        onSubError
+      ),
+      subscribeSubcollection<MorningPrepItem>(
+        `weddings/${activeWeddingId}/morningPrepItems`,
+        150,
+        (morningPrepItems) => setWorkspace((prev) => ({ ...prev, morningPrepItems })),
+        onSubError
+      ),
+      subscribeSubcollection<PostDocItem>(
+        `weddings/${activeWeddingId}/postDocItems`,
+        150,
+        (postDocItems) => setWorkspace((prev) => ({ ...prev, postDocItems })),
         onSubError
       ),
       subscribePublicInvitation(
@@ -653,12 +712,12 @@ function WeddingPlannerApp() {
 
   const wedding = workspace.wedding;
 
-  const mutateSub = async <T extends { id: string }>(
+  const mutateSubReturningId = async <T extends { id: string }>(
     key: keyof WorkspaceState,
     subName: string,
     id: string | null,
     data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>
-  ) => {
+  ): Promise<string> => {
     if (isLocalAutostart) {
       const targetId = id || generateSecureId(12);
       setWorkspace((prev) => {
@@ -668,9 +727,18 @@ function WeddingPlannerApp() {
           : [...list, { id: targetId, ...data } as T];
         return { ...prev, [key]: nextList };
       });
-      return;
+      return targetId;
     }
-    await saveSubItem(wedding.id, subName, id, data as Record<string, unknown>);
+    return saveSubItem(wedding.id, subName, id, data as Record<string, unknown>);
+  };
+
+  const mutateSub = async <T extends { id: string }>(
+    key: keyof WorkspaceState,
+    subName: string,
+    id: string | null,
+    data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>
+  ): Promise<void> => {
+    await mutateSubReturningId<T>(key, subName, id, data);
   };
 
   const removeSub = async <T extends { id: string }>(
@@ -688,6 +756,18 @@ function WeddingPlannerApp() {
     await deleteSubItem(wedding.id, subName, id);
   };
 
+  const updateWeddingPartial = async (
+    updates: Parameters<typeof updateWeddingSettings>[2]
+  ) => {
+    if (isLocalAutostart) {
+      setWorkspace((prev) =>
+        prev.wedding ? { ...prev, wedding: { ...prev.wedding, ...updates } } : prev
+      );
+      return;
+    }
+    await updateWeddingSettings(wedding.id, currentUserId, updates);
+  };
+
   const ceremonyLabelsForGuests = workspace.ceremonies
     .filter((c) => c.enabled !== false)
     .sort((a, b) => a.order - b.order)
@@ -700,7 +780,10 @@ function WeddingPlannerApp() {
       activeSection={activeSection}
       role={currentRole}
       userDisplayName={currentUserDisplayName}
-      onSelectSection={setActiveSection}
+      onSelectSection={(sec) => {
+        if (sec === 'post-wedding') setPostWeddingInitialTab('overview');
+        setActiveSection(sec);
+      }}
       onSwitchWedding={(id) => {
         setActiveWeddingId(id);
         if (user) localStorage.setItem(`wanwiwah_last_${user.uid}`, id);
@@ -836,22 +919,17 @@ function WeddingPlannerApp() {
           budgetItems={workspace.budgetItems}
           outboundEnvelopes={workspace.outboundEnvelopes}
           guests={workspace.guests}
+          helpers={workspace.helpers}
           ceremonyOptions={ceremonyLabelsForGuests}
           canEdit={canEdit}
-          onUpdateWeddingBudgetConfig={async (updates) => {
-            if (isLocalAutostart) {
-              setWorkspace((prev) =>
-                prev.wedding ? { ...prev, wedding: { ...prev.wedding, ...updates } } : prev
-              );
-              return;
-            }
-            await updateWeddingSettings(wedding.id, currentUserId, updates);
+          onUpdateWeddingBudgetConfig={updateWeddingPartial}
+          onSaveItem={async (id, data) => {
+            await mutateSub<BudgetItem>('budgetItems', 'budgetItems', id, data);
           }}
-          onSaveItem={(id, data) => mutateSub<BudgetItem>('budgetItems', 'budgetItems', id, data)}
           onDeleteItem={(id) => removeSub<BudgetItem>('budgetItems', 'budgetItems', id)}
-          onSaveEnvelope={(id, data) =>
-            mutateSub<OutboundEnvelopeItem>('outboundEnvelopes', 'outboundEnvelopes', id, data)
-          }
+          onSaveEnvelope={async (id, data) => {
+            await mutateSub<OutboundEnvelopeItem>('outboundEnvelopes', 'outboundEnvelopes', id, data);
+          }}
           onDeleteEnvelope={(id) =>
             removeSub<OutboundEnvelopeItem>('outboundEnvelopes', 'outboundEnvelopes', id)
           }
@@ -1062,22 +1140,195 @@ function WeddingPlannerApp() {
         />
       )}
 
+      {activeSection === 'helpers' && (
+        <HelpersView
+          wedding={wedding}
+          helpers={workspace.helpers}
+          ceremonies={workspace.ceremonies}
+          canEdit={canEdit}
+          onSaveHelper={async (id, data) => {
+            await mutateSub<HelperItem>('helpers', 'helpers', id, data);
+          }}
+          onDeleteHelper={(id) => removeSub<HelperItem>('helpers', 'helpers', id)}
+        />
+      )}
+
+      {activeSection === 'travel-lodging' && (
+        <TravelLodgingView
+          wedding={wedding}
+          guests={workspace.guests}
+          helpers={workspace.helpers}
+          travelGroups={workspace.travelGroups}
+          shuttles={workspace.shuttles}
+          budgetItems={workspace.budgetItems}
+          canEdit={canEdit}
+          onSaveGroup={async (id, data) => {
+            await mutateSub<TravelGroupItem>('travelGroups', 'travelGroups', id, data);
+          }}
+          onDeleteGroup={(id) => removeSub<TravelGroupItem>('travelGroups', 'travelGroups', id)}
+          onSaveShuttle={async (id, data) => {
+            await mutateSub<ShuttleItem>('shuttles', 'shuttles', id, data);
+          }}
+          onDeleteShuttle={(id) => removeSub<ShuttleItem>('shuttles', 'shuttles', id)}
+          onSyncCandidatesToBudget={async (candidates) => {
+            for (const c of candidates) {
+              if (c.alreadySynced) continue;
+              const newBudgetId = await mutateSubReturningId<BudgetItem>('budgetItems', 'budgetItems', null, {
+                category: c.category,
+                title: c.title,
+                estimatedAmount: c.amount,
+                actualAmount: c.amount,
+                paidAmount: 0,
+                payer: 'กองกลาง',
+                payerType: 'joint',
+                payerDetail: '',
+                splitParty1Pct: null,
+                dueDate: '',
+                vendorName: '',
+                notes: c.notes,
+                installments: [],
+              });
+              if (c.sourceType === 'lodging') {
+                const g = workspace.travelGroups.find((x) => x.id === c.sourceId);
+                if (g) {
+                  await mutateSub<TravelGroupItem>('travelGroups', 'travelGroups', g.id, {
+                    groupName: g.groupName,
+                    linkedGuestIds: g.linkedGuestIds,
+                    adultsCount: g.adultsCount,
+                    childrenCount: g.childrenCount,
+                    needsLodging: g.needsLodging,
+                    hotelName: g.hotelName,
+                    roomDetail: g.roomDetail,
+                    checkInDate: g.checkInDate,
+                    checkOutDate: g.checkOutDate,
+                    lodgingCost: g.lodgingCost,
+                    lodgingPayer: g.lodgingPayer,
+                    travelMethod: g.travelMethod,
+                    arrivalDate: g.arrivalDate,
+                    arrivalTime: g.arrivalTime,
+                    arrivalLocation: g.arrivalLocation,
+                    needsShuttle: g.needsShuttle,
+                    vehiclePlateParking: g.vehiclePlateParking,
+                    caretakerHelperId: g.caretakerHelperId,
+                    caretakerName: g.caretakerName,
+                    specialNeeds: g.specialNeeds,
+                    notes: g.notes,
+                    budgetSyncedLodgingId: newBudgetId,
+                  });
+                }
+              } else {
+                const s = workspace.shuttles.find((x) => x.id === c.sourceId);
+                if (s) {
+                  await mutateSub<ShuttleItem>('shuttles', 'shuttles', s.id, {
+                    date: s.date,
+                    time: s.time,
+                    origin: s.origin,
+                    destination: s.destination,
+                    seatCapacity: s.seatCapacity,
+                    driverOrCompany: s.driverOrCompany,
+                    driverPhone: s.driverPhone,
+                    assignedGroupIds: s.assignedGroupIds,
+                    cost: s.cost,
+                    payer: s.payer,
+                    notes: s.notes,
+                    budgetSyncedId: newBudgetId,
+                  });
+                }
+              }
+            }
+          }}
+        />
+      )}
+
+      {activeSection === 'shot-list' && (
+        <ShotListView
+          wedding={wedding}
+          photoShots={workspace.photoShots}
+          guests={workspace.guests}
+          helpers={workspace.helpers}
+          ceremonyOptions={ceremonyLabelsForGuests}
+          canEdit={canEdit}
+          onSaveShot={async (id, data) => {
+            await mutateSub<PhotoShotItem>('photoShots', 'photoShots', id, data);
+          }}
+          onDeleteShot={(id) => removeSub<PhotoShotItem>('photoShots', 'photoShots', id)}
+          onReorderShots={async (orderedIds) => {
+            for (let idx = 0; idx < orderedIds.length; idx += 1) {
+              const s = workspace.photoShots.find((x) => x.id === orderedIds[idx]);
+              if (s && s.order !== idx) {
+                await mutateSub<PhotoShotItem>('photoShots', 'photoShots', s.id, {
+                  kind: s.kind,
+                  phase: s.phase,
+                  title: s.title,
+                  ceremonyOrTime: s.ceremonyOrTime,
+                  people: s.people,
+                  location: s.location,
+                  priority: s.priority,
+                  callerName: s.callerName,
+                  photographerNotes: s.photographerNotes,
+                  status: s.status,
+                  order: idx,
+                });
+              }
+            }
+          }}
+          onSaveCautionNotes={(photoCautionNotes) => updateWeddingPartial({ photoCautionNotes })}
+        />
+      )}
+
+      {activeSection === 'morning-prep' && (
+        <MorningPrepView
+          wedding={wedding}
+          morningPrepItems={workspace.morningPrepItems}
+          auspiciousItems={workspace.auspiciousItems}
+          canEdit={canEdit}
+          onUpdateMorningConfig={updateWeddingPartial}
+          onSaveItem={async (id, data) => {
+            await mutateSub<MorningPrepItem>('morningPrepItems', 'morningPrepItems', id, data);
+          }}
+          onDeleteItem={(id) => removeSub<MorningPrepItem>('morningPrepItems', 'morningPrepItems', id)}
+          onBatchAddItems={async (items) => {
+            for (const item of items) {
+              await mutateSub<MorningPrepItem>('morningPrepItems', 'morningPrepItems', null, item);
+            }
+          }}
+          onReorderActivities={async (_party, orderedIds) => {
+            for (let idx = 0; idx < orderedIds.length; idx += 1) {
+              const m = workspace.morningPrepItems.find((x) => x.id === orderedIds[idx]);
+              if (m && m.order !== idx) {
+                await mutateSub<MorningPrepItem>('morningPrepItems', 'morningPrepItems', m.id, {
+                  kind: m.kind,
+                  party: m.party,
+                  title: m.title,
+                  durationMinutes: m.durationMinutes,
+                  bufferMinutes: m.bufferMinutes,
+                  owner: m.owner,
+                  location: m.location,
+                  itemsNeeded: m.itemsNeeded,
+                  notes: m.notes,
+                  checked: m.checked,
+                  order: idx,
+                });
+              }
+            }
+          }}
+        />
+      )}
+
       {activeSection === 'registration' && (
         <RegistrationView
           wedding={wedding}
           registrationItems={workspace.postItems.filter((p) => p.kind === 'registration')}
           canEdit={canEdit}
-          onChangeNationality={async (nat) => {
-            if (isLocalAutostart) {
-              setWorkspace((prev) =>
-                prev.wedding ? { ...prev, wedding: { ...prev.wedding, spouseNationality: nat } } : prev
-              );
-              return;
-            }
-            await updateWeddingSettings(wedding.id, currentUserId, { spouseNationality: nat });
+          onChangeNationality={(nat) => updateWeddingPartial({ spouseNationality: nat })}
+          onSaveItem={async (id, data) => {
+            await mutateSub<PostWeddingItem>('postItems', 'postItems', id, data);
           }}
-          onSaveItem={(id, data) => mutateSub<PostWeddingItem>('postItems', 'postItems', id, data)}
           onDeleteItem={(id) => removeSub<PostWeddingItem>('postItems', 'postItems', id)}
+          onNavigateToPostDocs={() => {
+            setPostWeddingInitialTab('docs');
+            setActiveSection('post-wedding');
+          }}
         />
       )}
 
@@ -1085,15 +1336,32 @@ function WeddingPlannerApp() {
         <PostWeddingView
           wedding={wedding}
           postItems={workspace.postItems}
+          postDocItems={workspace.postDocItems}
           tasks={workspace.tasks}
           budgetItems={workspace.budgetItems}
           outboundEnvelopes={workspace.outboundEnvelopes}
           guests={workspace.guests}
           tables={workspace.tables}
           scheduleItems={workspace.scheduleItems}
+          initialTab={postWeddingInitialTab}
           canEdit={canEdit}
-          onSavePostItem={(id, data) => mutateSub<PostWeddingItem>('postItems', 'postItems', id, data)}
+          onSavePostItem={async (id, data) => {
+            await mutateSub<PostWeddingItem>('postItems', 'postItems', id, data);
+          }}
           onDeletePostItem={(id) => removeSub<PostWeddingItem>('postItems', 'postItems', id)}
+          onSavePostDoc={async (id, data) => {
+            await mutateSub<PostDocItem>('postDocItems', 'postDocItems', id, data);
+          }}
+          onDeletePostDoc={(id) => removeSub<PostDocItem>('postDocItems', 'postDocItems', id)}
+          onBatchAddPostDocs={async (items) => {
+            for (const item of items) {
+              await mutateSub<PostDocItem>('postDocItems', 'postDocItems', null, item);
+            }
+          }}
+          onUpdateHiddenPostDocCategories={(hiddenPostDocCategories) =>
+            updateWeddingPartial({ hiddenPostDocCategories })
+          }
+          onNavigateToRegistration={() => setActiveSection('registration')}
         />
       )}
 

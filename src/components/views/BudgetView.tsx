@@ -19,6 +19,7 @@ import {
   BudgetPayerType,
   CateringCalcConfig,
   GuestItem,
+  HelperItem,
   OutboundEnvelopeItem,
   PaymentInstallment,
   WeddingDoc,
@@ -53,6 +54,7 @@ export function BudgetView({
   budgetItems,
   outboundEnvelopes,
   guests,
+  helpers = [],
   ceremonyOptions,
   canEdit,
   onUpdateWeddingBudgetConfig,
@@ -65,6 +67,7 @@ export function BudgetView({
   budgetItems: BudgetItem[];
   outboundEnvelopes: OutboundEnvelopeItem[];
   guests: GuestItem[];
+  helpers?: HelperItem[];
   ceremonyOptions: string[];
   canEdit: boolean;
   onUpdateWeddingBudgetConfig: (
@@ -379,6 +382,7 @@ export function BudgetView({
           envelopes={outboundEnvelopes}
           budgetItems={budgetItems}
           ceremonyOptions={ceremonyOptions}
+          helpers={helpers}
           canEdit={canEdit}
           onSaveEnvelope={onSaveEnvelope}
           onDeleteEnvelope={onDeleteEnvelope}

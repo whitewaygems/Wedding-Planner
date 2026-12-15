@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { CheckSquare, Download, FileText, Plus, Printer, Square, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { CheckSquare, Download, FileCheck2, FileText, Plus, Printer, Square, Trash2 } from 'lucide-react';
 import {
   BudgetItem,
   GuestItem,
   OutboundEnvelopeItem,
+  PostDocItem,
   PostWeddingItem,
   PostWeddingKind,
   ScheduleItem,
@@ -27,6 +28,7 @@ import {
   ModalDialog,
   PageHeader,
 } from '../ui/CommonUI';
+import { PostWeddingDocsTab } from './PostWeddingDocsTab';
 
 const POST_SECTIONS: { kind: PostWeddingKind; title: string; addLabel: string }[] = [
   { kind: 'rental', title: 'คืนชุดและของเช่า / รับมัดจำคืน', addLabel: 'เพิ่มรายการคืนของ' },
@@ -40,31 +42,51 @@ type ReportScope = 'all' | 'checklist' | 'budget' | 'guests' | 'seating' | 'sche
 export function PostWeddingView({
   wedding,
   postItems,
+  postDocItems = [],
   tasks,
   budgetItems,
   outboundEnvelopes = [],
   guests,
   tables,
   scheduleItems,
+  initialTab = 'overview',
   canEdit,
   onSavePostItem,
   onDeletePostItem,
+  onSavePostDoc,
+  onDeletePostDoc,
+  onBatchAddPostDocs,
+  onUpdateHiddenPostDocCategories,
+  onNavigateToRegistration,
 }: {
   wedding: WeddingDoc;
   postItems: PostWeddingItem[];
+  postDocItems?: PostDocItem[];
   tasks: TaskItem[];
   budgetItems: BudgetItem[];
   outboundEnvelopes?: OutboundEnvelopeItem[];
   guests: GuestItem[];
   tables: SeatingTable[];
   scheduleItems: ScheduleItem[];
+  initialTab?: 'overview' | 'docs';
   canEdit: boolean;
   onSavePostItem: (
     id: string | null,
     data: Omit<PostWeddingItem, 'id' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
   onDeletePostItem: (id: string) => Promise<void>;
+  onSavePostDoc: (
+    id: string | null,
+    data: Omit<PostDocItem, 'id' | 'createdAt' | 'updatedAt'>
+  ) => Promise<void>;
+  onDeletePostDoc: (id: string) => Promise<void>;
+  onBatchAddPostDocs: (
+    items: Omit<PostDocItem, 'id' | 'createdAt' | 'updatedAt'>[]
+  ) => Promise<void>;
+  onUpdateHiddenPostDocCategories: (hidden: string[]) => Promise<void>;
+  onNavigateToRegistration: () => void;
 }) {
+  const [activeTab, setActiveTab] = useState<'overview' | 'docs'>(initialTab);
   const [modalOpen, setModalOpen] = useState(false);
   const [kind, setKind] = useState<PostWeddingKind>('rental');
   const [title, setTitle] = useState('');
@@ -72,6 +94,10 @@ export function PostWeddingView({
   const [assignee, setAssignee] = useState('คู่บ่าวสาว');
   const [notes, setNotes] = useState('');
   const [printScope, setPrintScope] = useState<ReportScope>('all');
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const budgetSummary = computeBudgetSummary(
     budgetItems,
@@ -181,21 +207,70 @@ export function PostWeddingView({
     );
   };
 
+  const registrationItems = postItems.filter((p) => p.kind === 'registration');
+
   return (
     <div className="space-y-6">
-      <div className="no-print space-y-6">
+      <div className="no-print space-y-5">
         <PageHeader
           title="หลังงานและรายงานส่งออก"
-          subtitle="ติดตามการคืนของเช่า เคลียร์ยอดค้าง ส่งคำขอบคุณ ติดตามรูป/วิดีโอ พร้อมส่งออก CSV และพิมพ์ PDF ครบทั้ง 5 รายงาน"
+          subtitle="ติดตามการคืนของเช่า เคลียร์ยอดค้าง ส่งคำขอบคุณ เอกสารหลังแต่ง พร้อมส่งออก CSV และพิมพ์ PDF"
           action={
-            <button type="button" onClick={() => triggerPrint('all')} className={BTN_PRIMARY}>
-              <Printer className="w-4 h-4" aria-hidden="true" />
-              พิมพ์รายงานรวมทั้งหมด (PDF)
-            </button>
+            activeTab === 'overview' ? (
+              <button type="button" onClick={() => triggerPrint('all')} className={BTN_PRIMARY}>
+                <Printer className="w-4 h-4" aria-hidden="true" />
+                พิมพ์รายงานรวมทั้งหมด (PDF)
+              </button>
+            ) : undefined
           }
         />
 
-        {/* Quick Post-Wedding Metrics */}
+        {/* Sub-tabs: Post-Wedding Operations vs Documents & Admin */}
+        <div className="inline-flex flex-wrap p-1 bg-[#F3EDE3] rounded-xl gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('overview')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium transition-colors min-h-[38px] ${
+              activeTab === 'overview'
+                ? 'bg-white text-[#964B5B] shadow-xs'
+                : 'text-[#6B6058] hover:text-[#2C2623]'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+            งานหลังแต่งและรายงาน
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('docs')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium transition-colors min-h-[38px] ${
+              activeTab === 'docs'
+                ? 'bg-white text-[#964B5B] shadow-xs'
+                : 'text-[#6B6058] hover:text-[#2C2623]'
+            }`}
+          >
+            <FileCheck2 className="w-3.5 h-3.5" aria-hidden="true" />
+            เอกสารและธุรการหลังแต่ง ({postDocItems.length})
+          </button>
+        </div>
+      </div>
+
+      {activeTab === 'docs' ? (
+        <PostWeddingDocsTab
+          wedding={wedding}
+          postDocItems={postDocItems}
+          registrationItems={registrationItems}
+          hiddenCategories={wedding.hiddenPostDocCategories || []}
+          canEdit={canEdit}
+          onSavePostDoc={onSavePostDoc}
+          onDeletePostDoc={onDeletePostDoc}
+          onBatchAddPostDocs={onBatchAddPostDocs}
+          onUpdateHiddenCategories={onUpdateHiddenPostDocCategories}
+          onNavigateToRegistration={onNavigateToRegistration}
+        />
+      ) : (
+        <>
+          <div className="no-print space-y-6">
+            {/* Quick Post-Wedding Metrics */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white border border-[#E6DDD1] rounded-2xl p-5">
             <p className="text-xs text-[#6B6058]">ยอดค้างจ่ายผู้ให้บริการ</p>
@@ -482,6 +557,8 @@ export function PostWeddingView({
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* Add Post Item Modal */}
       <ModalDialog

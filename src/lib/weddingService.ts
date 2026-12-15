@@ -21,16 +21,22 @@ import {
   FIELD_LIMITS,
   GuestbookWishDoc,
   GuestItem,
+  HelperItem,
   InviteCodeDoc,
   MemberRole,
+  MorningPrepItem,
   OutboundEnvelopeItem,
+  PhotoShotItem,
+  PostDocItem,
   PostWeddingItem,
   PublicInvitationDoc,
   PublicRsvpDoc,
   ScheduleItem,
   SeatingTable,
+  ShuttleItem,
   SpouseNationality,
   TaskItem,
+  TravelGroupItem,
   UserMembership,
   VendorItem,
   WeddingDoc,
@@ -330,6 +336,11 @@ export async function updateWeddingSettings(
       | 'estimatedGuests'
       | 'spouseNationality'
       | 'selectedCeremonies'
+      | 'photoCautionNotes'
+      | 'morningTargetTime'
+      | 'morningSourceAuspiciousId'
+      | 'morningVendorReadyTime'
+      | 'hiddenPostDocCategories'
     >
   >
 ): Promise<void> {
@@ -731,6 +742,12 @@ export type WorkspaceState = {
   outboundEnvelopes: OutboundEnvelopeItem[];
   guests: GuestItem[];
   tables: SeatingTable[];
+  helpers: HelperItem[];
+  travelGroups: TravelGroupItem[];
+  shuttles: ShuttleItem[];
+  photoShots: PhotoShotItem[];
+  morningPrepItems: MorningPrepItem[];
+  postDocItems: PostDocItem[];
   vendors: VendorItem[];
   scheduleItems: ScheduleItem[];
   dayOps: DayOpItem[];

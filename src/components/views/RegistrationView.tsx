@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   CheckSquare,
   FileText,
   Globe,
@@ -35,6 +36,7 @@ export function RegistrationView({
   onChangeNationality,
   onSaveItem,
   onDeleteItem,
+  onNavigateToPostDocs,
 }: {
   wedding: WeddingDoc;
   registrationItems: PostWeddingItem[];
@@ -45,6 +47,7 @@ export function RegistrationView({
     data: Omit<PostWeddingItem, 'id' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
   onDeleteItem: (id: string) => Promise<void>;
+  onNavigateToPostDocs?: () => void;
 }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [title, setTitle] = useState('');
@@ -123,6 +126,27 @@ export function RegistrationView({
           </div>
         </div>
       </section>
+
+      {onNavigateToPostDocs && (
+        <section className="bg-[#FAF7F2] border border-[#E6DDD1] rounded-2xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold text-[#2C2623]">
+              เอกสารและธุรการหลังจดทะเบียนสมรส
+            </p>
+            <p className="text-xs text-[#6B6058] mt-0.5">
+              ติดตามรายการเปลี่ยนชื่อสกุล บัตรประชาชน ทะเบียนบ้าน ธนาคาร ประกัน และภาษีต่อได้ที่หน้าหลังงาน
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onNavigateToPostDocs}
+            className={`${BTN_SECONDARY} shrink-0`}
+          >
+            ไปเช็กลิสต์เอกสารหลังแต่ง
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </section>
+      )}
 
       {/* Structured Legal Guide Cards (5 Required Points) */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

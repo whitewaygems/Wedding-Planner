@@ -67,6 +67,8 @@ service cloud.firestore {
           'categorySplitOverrides', 'cateringCalc',
           'weddingDate', 'weddingDateTBD', 'venueName', 'venueAddress',
           'totalBudget', 'estimatedGuests', 'spouseNationality', 'selectedCeremonies',
+          'photoCautionNotes', 'morningTargetTime', 'morningSourceAuspiciousId',
+          'morningVendorReadyTime', 'hiddenPostDocCategories',
           'ownerId', 'createdAt', 'updatedAt'
         ])
         && isStringBounded(data.coupleNames, 1, 160)
@@ -84,6 +86,11 @@ service cloud.firestore {
         && data.spouseNationality in ['thai-thai', 'thai-foreign', 'foreign-foreign']
         && isBoundedList(data.selectedCeremonies, 20)
         && (data.selectedCeremonies.size() == 0 || data.selectedCeremonies[0] is string)
+        && (!('photoCautionNotes' in data) || isStringBounded(data.photoCautionNotes, 0, 1500))
+        && (!('morningTargetTime' in data) || isStringBounded(data.morningTargetTime, 0, 16))
+        && (!('morningSourceAuspiciousId' in data) || isStringBounded(data.morningSourceAuspiciousId, 0, 128))
+        && (!('morningVendorReadyTime' in data) || isStringBounded(data.morningVendorReadyTime, 0, 16))
+        && (!('hiddenPostDocCategories' in data) || (isBoundedList(data.hiddenPostDocCategories, 15) && (data.hiddenPostDocCategories.size() == 0 || data.hiddenPostDocCategories[0] is string)))
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -356,6 +363,176 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidHelper(data) {
+      return data.keys().hasAll([
+          'name', 'side', 'role', 'phone', 'duties', 'meetingTime', 'meetingEndTime',
+          'meetingPoint', 'dressCode', 'status', 'ceremonyIds', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'side', 'role', 'phone', 'duties', 'meetingTime', 'meetingEndTime',
+          'meetingPoint', 'dressCode', 'status', 'ceremonyIds', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.name, 1, 160)
+        && isStringBounded(data.side, 0, 80)
+        && isStringBounded(data.role, 1, 120)
+        && isStringBounded(data.phone, 0, 40)
+        && isStringBounded(data.duties, 0, 1000)
+        && isStringBounded(data.meetingTime, 0, 16)
+        && isStringBounded(data.meetingEndTime, 0, 16)
+        && isStringBounded(data.meetingPoint, 0, 200)
+        && isStringBounded(data.dressCode, 0, 160)
+        && data.status in ['invited', 'accepted', 'declined']
+        && isBoundedList(data.ceremonyIds, 20)
+        && (data.ceremonyIds.size() == 0 || data.ceremonyIds[0] is string)
+        && isStringBounded(data.notes, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTravelGroup(data) {
+      return data.keys().hasAll([
+          'groupName', 'linkedGuestIds', 'adultsCount', 'childrenCount', 'needsLodging',
+          'hotelName', 'roomDetail', 'checkInDate', 'checkOutDate', 'lodgingCost', 'lodgingPayer',
+          'travelMethod', 'arrivalDate', 'arrivalTime', 'arrivalLocation', 'needsShuttle',
+          'vehiclePlateParking', 'caretakerHelperId', 'caretakerName', 'specialNeeds',
+          'notes', 'budgetSyncedLodgingId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'groupName', 'linkedGuestIds', 'adultsCount', 'childrenCount', 'needsLodging',
+          'hotelName', 'roomDetail', 'checkInDate', 'checkOutDate', 'lodgingCost', 'lodgingPayer',
+          'travelMethod', 'arrivalDate', 'arrivalTime', 'arrivalLocation', 'needsShuttle',
+          'vehiclePlateParking', 'caretakerHelperId', 'caretakerName', 'specialNeeds',
+          'notes', 'budgetSyncedLodgingId', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.groupName, 1, 160)
+        && isBoundedList(data.linkedGuestIds, 30)
+        && (data.linkedGuestIds.size() == 0 || data.linkedGuestIds[0] is string)
+        && isNonNegNumber(data.adultsCount, 100)
+        && isNonNegNumber(data.childrenCount, 100)
+        && data.needsLodging is bool
+        && isStringBounded(data.hotelName, 0, 200)
+        && isStringBounded(data.roomDetail, 0, 200)
+        && isStringBounded(data.checkInDate, 0, 32)
+        && isStringBounded(data.checkOutDate, 0, 32)
+        && isNonNegNumber(data.lodgingCost, 100000000)
+        && data.lodgingPayer in ['couple', 'guest', 'family']
+        && isStringBounded(data.travelMethod, 0, 120)
+        && isStringBounded(data.arrivalDate, 0, 32)
+        && isStringBounded(data.arrivalTime, 0, 16)
+        && isStringBounded(data.arrivalLocation, 0, 200)
+        && data.needsShuttle is bool
+        && isStringBounded(data.vehiclePlateParking, 0, 160)
+        && isStringBounded(data.caretakerHelperId, 0, 128)
+        && isStringBounded(data.caretakerName, 0, 120)
+        && isBoundedList(data.specialNeeds, 15)
+        && (data.specialNeeds.size() == 0 || data.specialNeeds[0] is string)
+        && isStringBounded(data.notes, 0, 1000)
+        && isStringBounded(data.budgetSyncedLodgingId, 0, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidShuttle(data) {
+      return data.keys().hasAll([
+          'date', 'time', 'origin', 'destination', 'seatCapacity', 'driverOrCompany',
+          'driverPhone', 'cost', 'payer', 'assignedGroupIds', 'notes', 'budgetSyncedId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'date', 'time', 'origin', 'destination', 'seatCapacity', 'driverOrCompany',
+          'driverPhone', 'cost', 'payer', 'assignedGroupIds', 'notes', 'budgetSyncedId',
+          'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.date, 0, 32)
+        && isStringBounded(data.time, 1, 16)
+        && isStringBounded(data.origin, 1, 200)
+        && isStringBounded(data.destination, 1, 200)
+        && (data.seatCapacity is int || data.seatCapacity is float) && data.seatCapacity >= 1 && data.seatCapacity <= 500
+        && isStringBounded(data.driverOrCompany, 0, 160)
+        && isStringBounded(data.driverPhone, 0, 40)
+        && isNonNegNumber(data.cost, 100000000)
+        && data.payer in ['couple', 'other']
+        && isBoundedList(data.assignedGroupIds, 50)
+        && (data.assignedGroupIds.size() == 0 || data.assignedGroupIds[0] is string)
+        && isStringBounded(data.notes, 0, 1000)
+        && isStringBounded(data.budgetSyncedId, 0, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhotoShot(data) {
+      return data.keys().hasAll([
+          'kind', 'phase', 'title', 'ceremonyOrTime', 'people', 'location',
+          'priority', 'photographerNotes', 'callerName', 'status', 'order',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'kind', 'phase', 'title', 'ceremonyOrTime', 'people', 'location',
+          'priority', 'photographerNotes', 'callerName', 'status', 'order',
+          'createdAt', 'updatedAt'
+        ])
+        && data.kind in ['shot', 'family-set']
+        && data.phase in ['prep', 'khan-maak', 'ceremony', 'family', 'reception', 'closing']
+        && isStringBounded(data.title, 1, 200)
+        && isStringBounded(data.ceremonyOrTime, 0, 120)
+        && isBoundedList(data.people, 40)
+        && (data.people.size() == 0 || data.people[0] is string)
+        && isStringBounded(data.location, 0, 200)
+        && data.priority in ['must', 'nice']
+        && isStringBounded(data.photographerNotes, 0, 1000)
+        && isStringBounded(data.callerName, 0, 120)
+        && data.status in ['pending', 'done']
+        && isNonNegNumber(data.order, 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMorningPrepItem(data) {
+      return data.keys().hasAll([
+          'kind', 'party', 'title', 'durationMinutes', 'bufferMinutes', 'owner',
+          'location', 'itemsNeeded', 'notes', 'checked', 'order', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'kind', 'party', 'title', 'durationMinutes', 'bufferMinutes', 'owner',
+          'location', 'itemsNeeded', 'notes', 'checked', 'order', 'createdAt', 'updatedAt'
+        ])
+        && data.kind in ['activity', 'packing']
+        && data.party in ['party1', 'party2']
+        && isStringBounded(data.title, 1, 200)
+        && isNonNegNumber(data.durationMinutes, 720)
+        && isNonNegNumber(data.bufferMinutes, 360)
+        && isStringBounded(data.owner, 0, 120)
+        && isStringBounded(data.location, 0, 200)
+        && isStringBounded(data.itemsNeeded, 0, 400)
+        && isStringBounded(data.notes, 0, 1000)
+        && data.checked is bool
+        && isNonNegNumber(data.order, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPostDocItem(data) {
+      return data.keys().hasAll([
+          'category', 'title', 'ownerParty', 'agency', 'requiredDocsText',
+          'dueDate', 'status', 'officialUrl', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'category', 'title', 'ownerParty', 'agency', 'requiredDocsText',
+          'dueDate', 'status', 'officialUrl', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.category, 1, 100)
+        && isStringBounded(data.title, 1, 240)
+        && data.ownerParty in ['party1', 'party2', 'both']
+        && isStringBounded(data.agency, 0, 160)
+        && isStringBounded(data.requiredDocsText, 0, 1000)
+        && isStringBounded(data.dueDate, 0, 32)
+        && data.status in ['not_prepared', 'prepared', 'done']
+        && isStringBounded(data.officialUrl, 0, 600)
+        && isStringBounded(data.notes, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidPublicInvitation(data) {
       return data.keys().hasAll([
           'weddingId', 'theme', 'coupleNames', 'coupleNamesEn', 'saveTheDateHeadline', 'saveTheDateHeadlineEn',
@@ -528,7 +705,9 @@ service cloud.firestore {
           'coupleNames', 'party1Name', 'party2Name', 'defaultSplitParty1Pct',
           'categorySplitOverrides', 'cateringCalc',
           'weddingDate', 'weddingDateTBD', 'venueName', 'venueAddress',
-          'totalBudget', 'estimatedGuests', 'spouseNationality', 'selectedCeremonies', 'updatedAt'
+          'totalBudget', 'estimatedGuests', 'spouseNationality', 'selectedCeremonies',
+          'photoCautionNotes', 'morningTargetTime', 'morningSourceAuspiciousId',
+          'morningVendorReadyTime', 'hiddenPostDocCategories', 'updatedAt'
         ]);
       allow delete: if isValidId(weddingId) && isWeddingOwner(weddingId);
 
@@ -822,6 +1001,147 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && canEditWedding(weddingId)
           && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'dueDate', 'assignee', 'done', 'notes', 'updatedAt']);
+        allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
+      }
+
+      // Feature #5: Wedding Helpers Roster (Strictly Private to Wedding Members)
+      match /helpers/{helperId} {
+        allow get: if isValidId(weddingId) && isValidId(helperId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(helperId)
+          && isValidHelper(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(helperId)
+          && isValidHelper(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'side', 'role', 'phone', 'duties', 'meetingTime', 'meetingEndTime',
+            'meetingPoint', 'dressCode', 'status', 'ceremonyIds', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(helperId) && canEditWedding(weddingId);
+      }
+
+      // Feature #6: Out-of-Town Family Lodging & Travel Groups (Strictly Private)
+      match /travelGroups/{groupId} {
+        allow get: if isValidId(weddingId) && isValidId(groupId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(groupId)
+          && isValidTravelGroup(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(groupId)
+          && isValidTravelGroup(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'groupName', 'linkedGuestIds', 'adultsCount', 'childrenCount', 'needsLodging',
+            'hotelName', 'roomDetail', 'checkInDate', 'checkOutDate', 'lodgingCost', 'lodgingPayer',
+            'travelMethod', 'arrivalDate', 'arrivalTime', 'arrivalLocation', 'needsShuttle',
+            'vehiclePlateParking', 'caretakerHelperId', 'caretakerName', 'specialNeeds',
+            'notes', 'budgetSyncedLodgingId', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(groupId) && canEditWedding(weddingId);
+      }
+
+      // Feature #6: Shuttle Schedule (Strictly Private)
+      match /shuttles/{shuttleId} {
+        allow get: if isValidId(weddingId) && isValidId(shuttleId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(shuttleId)
+          && isValidShuttle(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(shuttleId)
+          && isValidShuttle(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'date', 'time', 'origin', 'destination', 'seatCapacity', 'driverOrCompany',
+            'driverPhone', 'cost', 'payer', 'assignedGroupIds', 'notes', 'budgetSyncedId', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(shuttleId) && canEditWedding(weddingId);
+      }
+
+      // Feature #7: Photographer Shot List & Family Photo Sets (Strictly Private)
+      match /photoShots/{shotId} {
+        allow get: if isValidId(weddingId) && isValidId(shotId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(shotId)
+          && isValidPhotoShot(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(shotId)
+          && isValidPhotoShot(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'kind', 'phase', 'title', 'ceremonyOrTime', 'people', 'location',
+            'priority', 'photographerNotes', 'callerName', 'status', 'order', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(shotId) && canEditWedding(weddingId);
+      }
+
+      // Feature #8: Morning Prep Reverse Timeline & Essentials (Strictly Private)
+      match /morningPrepItems/{itemId} {
+        allow get: if isValidId(weddingId) && isValidId(itemId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidMorningPrepItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidMorningPrepItem(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'kind', 'party', 'title', 'durationMinutes', 'bufferMinutes', 'owner',
+            'location', 'itemsNeeded', 'notes', 'checked', 'order', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
+      }
+
+      // Feature #9: Post-Wedding Documents & Admin Checklist (Strictly Private, Zero ID/Passport/Uploads)
+      match /postDocItems/{itemId} {
+        allow get: if isValidId(weddingId) && isValidId(itemId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidPostDocItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidPostDocItem(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'title', 'ownerParty', 'agency', 'requiredDocsText',
+            'dueDate', 'status', 'officialUrl', 'notes', 'updatedAt'
+          ]);
         allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
       }
     }

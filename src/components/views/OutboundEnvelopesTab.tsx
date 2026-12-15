@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   BudgetItem,
+  HelperItem,
   OUTBOUND_ENVELOPE_CATEGORIES,
   OutboundEnvelopeItem,
   OutboundEnvelopeStatus,
@@ -49,6 +50,7 @@ export function OutboundEnvelopesTab({
   envelopes,
   budgetItems,
   ceremonyOptions,
+  helpers = [],
   canEdit,
   onSaveEnvelope,
   onDeleteEnvelope,
@@ -58,6 +60,7 @@ export function OutboundEnvelopesTab({
   envelopes: OutboundEnvelopeItem[];
   budgetItems: BudgetItem[];
   ceremonyOptions: string[];
+  helpers?: HelperItem[];
   canEdit: boolean;
   onSaveEnvelope: (
     id: string | null,
@@ -722,12 +725,24 @@ export function OutboundEnvelopesTab({
               <input
                 id="env-holder"
                 type="text"
+                list="env-helper-holders"
                 value={holder}
                 onChange={(e) => setHolder(e.target.value)}
-                placeholder="เช่น เพื่อนสนิทฝ่ายที่ 1 / พี่สาว"
+                placeholder={
+                  helpers.length > 0
+                    ? 'เลือกจากทีมผู้ช่วยงาน หรือพิมพ์ชื่อเอง'
+                    : 'เช่น เพื่อนสนิทฝ่ายที่ 1 / พี่สาว'
+                }
                 maxLength={120}
                 className={INPUT_CLASS}
               />
+              <datalist id="env-helper-holders">
+                {Array.from(new Set(helpers.map((h) => h.name.trim()).filter(Boolean))).map(
+                  (name) => (
+                    <option key={name} value={name} />
+                  )
+                )}
+              </datalist>
             </div>
 
             <div>
