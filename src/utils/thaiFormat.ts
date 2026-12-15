@@ -2,6 +2,7 @@ import {
   BudgetCategory,
   BudgetItem,
   GuestItem,
+  OutboundEnvelopeItem,
   SeatingTable,
   TaskItem,
   TASK_PHASES,
@@ -193,6 +194,8 @@ export interface BudgetSummary {
   isOverBudget: boolean;
   overBudgetAmount: number;
   usagePercent: number;
+  envelopesTotalIncluded: number;
+  skippedDuplicateCategoryAmount: number;
   byCategory: {
     category: BudgetCategory;
     estimated: number;
@@ -216,23 +219,33 @@ export interface BudgetSummary {
 export function computeBudgetSummary(
   items: BudgetItem[],
   totalBudget: number,
-  referenceDate = new Date()
+  referenceDate = new Date(),
+  outboundEnvelopes: OutboundEnvelopeItem[] = []
 ): BudgetSummary {
   let totalEstimated = 0;
   let totalActual = 0;
   let totalPaid = 0;
+  let skippedDuplicateCategoryAmount = 0;
 
+  const hasOutboundEnvelopes = outboundEnvelopes.length > 0;
   const catMap = new Map<BudgetCategory, { estimated: number; actual: number; paid: number }>();
   const upcomingInstallments: BudgetSummary['upcomingInstallments'] = [];
 
   for (const item of items) {
     const est = Math.max(0, Number(item.estimatedAmount) || 0);
     const act = Math.max(0, Number(item.actualAmount) || 0);
-    const paidFromInstallments = item.installments.reduce(
+    const paidFromInstallments = (item.installments || []).reduce(
       (sum, inst) => sum + (inst.paid ? Math.max(0, Number(inst.amount) || 0) : 0),
       0
     );
-    const paid = item.installments.length > 0 ? paidFromInstallments : Math.max(0, Number(item.paidAmount) || 0);
+    const paid =
+      (item.installments || []).length > 0 ? paidFromInstallments : Math.max(0, Number(item.paidAmount) || 0);
+
+    // Prevent double counting manual items in 'ซองและค่าตอบแทน' when outbound envelopes exist
+    if (hasOutboundEnvelopes && item.category === 'ซองและค่าตอบแทน') {
+      skippedDuplicateCategoryAmount += Math.max(act, est, paid);
+      continue;
+    }
 
     totalEstimated += est;
     totalActual += act;
@@ -244,7 +257,7 @@ export function computeBudgetSummary(
     current.paid += paid;
     catMap.set(item.category, current);
 
-    if (item.installments.length > 0) {
+    if ((item.installments || []).length > 0) {
       for (const inst of item.installments) {
         if (!inst.paid && inst.amount > 0) {
           upcomingInstallments.push({
@@ -273,6 +286,29 @@ export function computeBudgetSummary(
         daysLeft: daysUntilDate(item.dueDate, referenceDate),
       });
     }
+  }
+
+  let envelopesTotalIncluded = 0;
+  if (hasOutboundEnvelopes) {
+    let envPaid = 0;
+    for (const env of outboundEnvelopes) {
+      const qty = Math.max(0, Math.floor(Number(env.quantity) || 0));
+      const amt = Math.max(0, Number(env.amountPerEnvelope) || 0);
+      const total = qty * amt;
+      envelopesTotalIncluded += total;
+      if (env.status === 'handed') {
+        envPaid += total;
+      }
+    }
+    totalEstimated += envelopesTotalIncluded;
+    totalActual += envelopesTotalIncluded;
+    totalPaid += envPaid;
+
+    const envCat = catMap.get('ซองและค่าตอบแทน') ?? { estimated: 0, actual: 0, paid: 0 };
+    envCat.estimated += envelopesTotalIncluded;
+    envCat.actual += envelopesTotalIncluded;
+    envCat.paid += envPaid;
+    catMap.set('ซองและค่าตอบแทน', envCat);
   }
 
   upcomingInstallments.sort((a, b) => {
@@ -307,6 +343,8 @@ export function computeBudgetSummary(
     isOverBudget,
     overBudgetAmount,
     usagePercent,
+    envelopesTotalIncluded,
+    skippedDuplicateCategoryAmount,
     byCategory,
     upcomingInstallments,
   };

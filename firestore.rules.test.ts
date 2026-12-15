@@ -27,6 +27,8 @@ test('every collection path in firebase-blueprint.json is secured in firestore.r
     'match /tasks/{taskId}',
     'match /ceremonies/{ceremonyId}',
     'match /budgetItems/{itemId}',
+    'match /outboundEnvelopes/{envelopeId}',
+    'match /auspiciousItems/{itemId}',
     'match /guests/{guestId}',
     'match /tables/{tableId}',
     'match /vendors/{vendorId}',
@@ -55,7 +57,7 @@ test('public invitation prevents listing, RSVP guards self-edit via editToken ro
   assert.match(rules, /match \/guestbook\/\{wishId\}[\s\S]*?allow delete: if isValidId\(weddingId\) && isValidId\(wishId\) && canEditWedding\(weddingId\);/);
 });
 
-test('upgraded domain schemas and Dirty Dozen defenses are enforced', () => {
+test('upgraded domain schemas, new private subcollections, and Dirty Dozen defenses are enforced', () => {
   const rules = fs.readFileSync(rulesPath, 'utf8');
   assert.match(rules, /keys\(\)\.hasOnly\(/);
   assert.match(rules, /affectedKeys\(\)\.hasOnly\(/);
@@ -67,4 +69,8 @@ test('upgraded domain schemas and Dirty Dozen defenses are enforced', () => {
   assert.match(rules, /data\.kind in \['registration', 'rental', 'settlement', 'thankyou', 'media'\]/);
   assert.match(rules, /data\.tier in \['primary', 'waitlist'\]/);
   assert.match(rules, /data\.theme in \['rose-cream', 'sage-linen', 'champagne-ivory', 'warm-earth'\]/);
+  assert.match(rules, /match \/outboundEnvelopes\/\{envelopeId\}[\s\S]*?allow get: if isValidId\(weddingId\) && isValidId\(envelopeId\) && isWeddingMember\(weddingId\);/);
+  assert.match(rules, /match \/auspiciousItems\/\{itemId\}[\s\S]*?allow get: if isValidId\(weddingId\) && isValidId\(itemId\) && isWeddingMember\(weddingId\);/);
+  assert.match(rules, /data\.status in \['not_prepared', 'prepared', 'handed'\]/);
+  assert.match(rules, /data\.kind in \['auspicious', 'convenient'\]/);
 });

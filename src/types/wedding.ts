@@ -29,10 +29,16 @@ export type BudgetCategory =
   | 'แหวน'
   | 'สินสอด'
   | 'ของในพิธี'
+  | 'ซองและค่าตอบแทน'
   | 'เดินทาง'
   | 'ที่พัก'
   | 'ฮันนีมูน'
   | 'เงินสำรอง';
+
+export type BudgetPayerType = 'party1' | 'party2' | 'joint' | 'sponsor';
+export type OutboundEnvelopeStatus = 'not_prepared' | 'prepared' | 'handed';
+export type AuspiciousKind = 'auspicious' | 'convenient';
+export type CateringGuestBasis = 'attending' | 'invited' | 'custom';
 
 export type GuestTier = 'primary' | 'waitlist';
 export type InvitationStatus = 'not_sent' | 'sent' | 'delivered';
@@ -46,6 +52,7 @@ export type NavSection =
   | 'dashboard'
   | 'checklist'
   | 'ceremonies'
+  | 'auspicious'
   | 'budget'
   | 'guests'
   | 'invitation'
@@ -55,6 +62,27 @@ export type NavSection =
   | 'post-wedding'
   | 'team'
   | 'settings';
+
+export interface CateringExtraCost {
+  id: string;
+  label: string;
+  amount: number;
+}
+
+export interface CateringCalcConfig {
+  pricePerTable: number;
+  seatsPerTable: number;
+  reserveTables: number;
+  serviceChargePct: number;
+  vatPct: number;
+  priceIncludesServiceAndVat: boolean;
+  beverageCost: number;
+  corkageCost: number;
+  extraCosts: CateringExtraCost[];
+  depositPaid: number;
+  guestBasis: CateringGuestBasis;
+  customGuestCount: number;
+}
 
 export interface UserMembership {
   weddingId: string;
@@ -67,6 +95,11 @@ export interface UserMembership {
 export interface WeddingDoc {
   id: string;
   coupleNames: string;
+  party1Name?: string;
+  party2Name?: string;
+  defaultSplitParty1Pct?: number;
+  categorySplitOverrides?: Record<string, number>;
+  cateringCalc?: CateringCalcConfig;
   weddingDate: string; // YYYY-MM-DD or ''
   weddingDateTBD: boolean;
   venueName: string;
@@ -177,6 +210,8 @@ export interface PaymentInstallment {
   dueDate: string;
   paid: boolean;
   payer: string;
+  payerType?: BudgetPayerType;
+  payerDetail?: string;
 }
 
 export interface BudgetItem {
@@ -187,10 +222,43 @@ export interface BudgetItem {
   actualAmount: number;
   paidAmount: number;
   payer: string;
+  payerType?: BudgetPayerType;
+  payerDetail?: string;
+  splitParty1Pct?: number | null;
   dueDate: string;
   vendorName: string;
   notes: string;
   installments: PaymentInstallment[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface OutboundEnvelopeItem {
+  id: string;
+  recipient: string;
+  category: string;
+  quantity: number;
+  amountPerEnvelope: number;
+  preparer: string;
+  holder: string;
+  ceremonyPhase: string;
+  status: OutboundEnvelopeStatus;
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AuspiciousItem {
+  id: string;
+  ceremonyId: string;
+  ceremonyTitle: string;
+  date: string; // YYYY-MM-DD
+  timeStart: string; // HH:MM
+  timeEnd: string; // HH:MM or ''
+  kind: AuspiciousKind;
+  location: string;
+  advisor: string;
+  notes: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -267,6 +335,9 @@ export interface ScheduleItem {
   owner: string;
   notes: string;
   order: number;
+  sourceAuspiciousId?: string;
+  importedTimeStart?: string;
+  importedTimeEnd?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -401,10 +472,23 @@ export const BUDGET_CATEGORIES: BudgetCategory[] = [
   'แหวน',
   'สินสอด',
   'ของในพิธี',
+  'ซองและค่าตอบแทน',
   'เดินทาง',
   'ที่พัก',
   'ฮันนีมูน',
   'เงินสำรอง',
+];
+
+export const OUTBOUND_ENVELOPE_CATEGORIES: string[] = [
+  'ซองพระ',
+  'ซองเถ้าแก่',
+  'ซองกั้นประตูเงินประตูทอง',
+  'ซองพิธีกร',
+  'ซองช่างภาพ/วิดีโอ',
+  'ซองดนตรี',
+  'ซองทีมงานและคนช่วยงาน',
+  'ซองรับไหว้',
+  'ซองอื่น ๆ',
 ];
 
 export const TASK_PHASES: { id: TaskPhase; label: string; monthsBefore: number }[] = [

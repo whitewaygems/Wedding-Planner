@@ -1,6 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { CheckSquare, Edit3, Eye, Phone, Plus, Printer, Square, Trash2 } from 'lucide-react';
-import { DayOpItem, DayOpKind, ScheduleItem } from '../../types/wedding';
+import {
+  CheckSquare,
+  Edit3,
+  Eye,
+  Phone,
+  Plus,
+  Printer,
+  RefreshCw,
+  Square,
+  Trash2,
+} from 'lucide-react';
+import { AuspiciousItem, DayOpItem, DayOpKind, ScheduleItem } from '../../types/wedding';
+import { findAuspiciousSyncDrifts } from '../../utils/planningLogic';
 import {
   BTN_PRIMARY,
   BTN_SECONDARY,
@@ -21,20 +32,27 @@ const OP_SECTIONS: { kind: DayOpKind; title: string; subtitle: string; addLabel:
 export function WeddingDayView({
   scheduleItems,
   dayOps,
+  auspiciousItems = [],
   canEdit,
   onSaveSchedule,
   onDeleteSchedule,
+  onSyncAuspiciousDrift,
   onSaveDayOp,
   onDeleteDayOp,
 }: {
   scheduleItems: ScheduleItem[];
   dayOps: DayOpItem[];
+  auspiciousItems?: AuspiciousItem[];
   canEdit: boolean;
   onSaveSchedule: (
     id: string | null,
     data: Omit<ScheduleItem, 'id' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
   onDeleteSchedule: (id: string) => Promise<void>;
+  onSyncAuspiciousDrift?: (
+    scheduleItem: ScheduleItem,
+    auspiciousItem: AuspiciousItem
+  ) => Promise<void>;
   onSaveDayOp: (
     id: string | null,
     data: Omit<DayOpItem, 'id' | 'createdAt' | 'updatedAt'>
@@ -64,6 +82,16 @@ export function WeddingDayView({
   const sortedSchedule = useMemo(
     () => [...scheduleItems].sort((a, b) => a.timeStart.localeCompare(b.timeStart)),
     [scheduleItems]
+  );
+
+  const auspiciousDrifts = useMemo(
+    () => findAuspiciousSyncDrifts(auspiciousItems, scheduleItems),
+    [auspiciousItems, scheduleItems]
+  );
+
+  const driftByScheduleId = useMemo(
+    () => new Map(auspiciousDrifts.map((d) => [d.scheduleItem.id, d])),
+    [auspiciousDrifts]
   );
 
   const openAddSchedule = () => {
@@ -246,59 +274,102 @@ export function WeddingDayView({
 
       {/* Minute-by-Minute Queue */}
       {tab === 'queue' ? (
-        sortedSchedule.length === 0 ? (
-          <EmptyState
-            title="ยังไม่มีคิวงานรายนาที"
-            description="เพิ่มลำดับเวลาตั้งแต่แต่งหน้า พิธีเช้า จนถึงงานฉลองเพื่อให้ทีมรันคิวทำงานตรงกัน"
-            actionLabel={canEdit ? 'เพิ่มคิวแรก' : undefined}
-            onAction={canEdit ? openAddSchedule : undefined}
-          />
-        ) : (
-          <div className="bg-white border border-[#E6DDD1] rounded-2xl divide-y divide-[#EFE9DF]">
-            {sortedSchedule.map((item) => (
-              <div key={item.id} className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-start gap-3 justify-between">
-                <div className="flex items-start gap-4 min-w-0">
-                  <div className="w-28 shrink-0">
-                    <p className="text-sm font-semibold text-[#964B5B] tabular-nums">
-                      {item.timeStart}
-                      {item.timeEnd ? ` – ${item.timeEnd}` : ''}
-                    </p>
-                    <p className="text-xs text-[#8C7F75]">น.</p>
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm sm:text-base font-medium text-[#2C2623]">{item.title}</p>
-                    <p className="text-xs text-[#6B6058] mt-1">
-                      {item.location ? `สถานที่: ${item.location}` : ''}
-                      {item.location && item.owner ? ' · ' : ''}
-                      {item.owner ? `ผู้รับผิดชอบ: ${item.owner}` : ''}
-                    </p>
-                    {item.notes && <p className="text-xs text-[#5C534C] mt-1">{item.notes}</p>}
-                  </div>
-                </div>
-                {canEdit && (
-                  <div className="flex items-center gap-1 shrink-0 self-end sm:self-start">
-                    <button
-                      type="button"
-                      onClick={() => openEditSchedule(item)}
-                      aria-label={`แก้ไขคิว ${item.title}`}
-                      className="p-2 rounded-lg text-[#6B6058] hover:bg-[#F3EDE3]"
-                    >
-                      <Edit3 className="w-4 h-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteSchedule(item.id)}
-                      aria-label={`ลบคิว ${item.title}`}
-                      className="p-2 rounded-lg text-[#991B1B] hover:bg-[#FEF2F2]"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
+        <div className="space-y-4">
+          {auspiciousDrifts.length > 0 && (
+            <div
+              role="alert"
+              className="px-5 py-4 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] space-y-2"
+            >
+              <div className="flex items-center gap-2 font-semibold text-sm">
+                <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>เวลาฤกษ์เปลี่ยนจากที่นำเข้า ({auspiciousDrifts.length} รายการ)</span>
               </div>
-            ))}
-          </div>
-        )
+              <p className="text-xs text-[#78350F]">
+                คุณสามารถกดอัปเดตคิวที่เกี่ยวข้องด้านล่างให้ตรงกับเวลาในตารางฤกษ์ได้ทันที
+              </p>
+            </div>
+          )}
+
+          {sortedSchedule.length === 0 ? (
+            <EmptyState
+              title="ยังไม่มีคิวงานรายนาที"
+              description="เพิ่มลำดับเวลาตั้งแต่แต่งหน้า พิธีเช้า จนถึงงานฉลองเพื่อให้ทีมรันคิวทำงานตรงกัน"
+              actionLabel={canEdit ? 'เพิ่มคิวแรก' : undefined}
+              onAction={canEdit ? openAddSchedule : undefined}
+            />
+          ) : (
+            <div className="bg-white border border-[#E6DDD1] rounded-2xl divide-y divide-[#EFE9DF]">
+              {sortedSchedule.map((item) => {
+                const drift = driftByScheduleId.get(item.id);
+                return (
+                  <div
+                    key={item.id}
+                    className={`p-4 sm:px-6 flex flex-col sm:flex-row sm:items-start gap-3 justify-between ${
+                      drift ? 'bg-[#FFFBEB]/60' : ''
+                    }`}
+                  >
+                    <div className="flex items-start gap-4 min-w-0">
+                      <div className="w-28 shrink-0">
+                        <p className="text-sm font-semibold text-[#964B5B] tabular-nums">
+                          {item.timeStart}
+                          {item.timeEnd ? ` – ${item.timeEnd}` : ''}
+                        </p>
+                        <p className="text-xs text-[#8C7F75]">น.</p>
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm sm:text-base font-medium text-[#2C2623]">{item.title}</p>
+                          {drift && (
+                            <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-[#FFFBEB] text-[#92400E] border border-[#FDE68A]">
+                              เวลาฤกษ์เปลี่ยนจากที่นำเข้า (ใหม่: {drift.auspiciousItem.timeStart}
+                              {drift.auspiciousItem.timeEnd ? `–${drift.auspiciousItem.timeEnd}` : ''} น.)
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#6B6058] mt-1">
+                          {item.location ? `สถานที่: ${item.location}` : ''}
+                          {item.location && item.owner ? ' · ' : ''}
+                          {item.owner ? `ผู้รับผิดชอบ: ${item.owner}` : ''}
+                        </p>
+                        {item.notes && <p className="text-xs text-[#5C534C] mt-1">{item.notes}</p>}
+                        {drift && canEdit && onSyncAuspiciousDrift && (
+                          <button
+                            type="button"
+                            onClick={() => onSyncAuspiciousDrift(item, drift.auspiciousItem)}
+                            className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#964B5B] text-white text-xs font-medium hover:bg-[#7F3D4B]"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                            อัปเดตตามฤกษ์ใหม่ ({drift.auspiciousItem.timeStart} น.)
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {canEdit && (
+                      <div className="flex items-center gap-1 shrink-0 self-end sm:self-start">
+                        <button
+                          type="button"
+                          onClick={() => openEditSchedule(item)}
+                          aria-label={`แก้ไขคิว ${item.title}`}
+                          className="p-2 rounded-lg text-[#6B6058] hover:bg-[#F3EDE3]"
+                        >
+                          <Edit3 className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteSchedule(item.id)}
+                          aria-label={`ลบคิว ${item.title}`}
+                          className="p-2 rounded-lg text-[#991B1B] hover:bg-[#FEF2F2]"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       ) : (
         /* Day Ops List (Crew / Emergency / Packing / Backup) */
         <div className="space-y-4">
@@ -392,6 +463,13 @@ export function WeddingDayView({
               owner: schOwner.trim().slice(0, 120),
               notes: schNotes.trim().slice(0, 1000),
               order: editingSch?.order ?? scheduleItems.length,
+              ...(editingSch?.sourceAuspiciousId
+                ? {
+                    sourceAuspiciousId: editingSch.sourceAuspiciousId,
+                    importedTimeStart: editingSch.importedTimeStart ?? editingSch.timeStart,
+                    importedTimeEnd: editingSch.importedTimeEnd ?? editingSch.timeEnd,
+                  }
+                : {}),
             });
             setSchModal(false);
           }}

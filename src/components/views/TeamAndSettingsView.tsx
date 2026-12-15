@@ -205,6 +205,8 @@ export function WeddingSettingsView({
       Pick<
         WeddingDoc,
         | 'coupleNames'
+        | 'party1Name'
+        | 'party2Name'
         | 'weddingDate'
         | 'weddingDateTBD'
         | 'venueName'
@@ -218,6 +220,8 @@ export function WeddingSettingsView({
   onOpenNewWedding: () => void;
 }) {
   const [coupleNames, setCoupleNames] = useState(wedding.coupleNames);
+  const [party1Name, setParty1Name] = useState(wedding.party1Name || '');
+  const [party2Name, setParty2Name] = useState(wedding.party2Name || '');
   const [weddingDate, setWeddingDate] = useState(wedding.weddingDate);
   const [weddingDateTBD, setWeddingDateTBD] = useState(wedding.weddingDateTBD);
   const [venueName, setVenueName] = useState(wedding.venueName);
@@ -234,6 +238,8 @@ export function WeddingSettingsView({
     if (!coupleNames.trim()) return;
     await onSaveSettings({
       coupleNames: coupleNames.trim().slice(0, 160),
+      party1Name: party1Name.trim().slice(0, 80),
+      party2Name: party2Name.trim().slice(0, 80),
       weddingDate: weddingDateTBD ? '' : weddingDate,
       weddingDateTBD,
       venueName: venueName.trim().slice(0, 200),
@@ -272,6 +278,35 @@ export function WeddingSettingsView({
             required
             className={INPUT_CLASS}
           />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label htmlFor="set-p1" className={LABEL_CLASS}>ชื่อฝ่ายที่ 1 (สำหรับสรุปค่าใช้จ่ายสองฝ่าย)</label>
+            <input
+              id="set-p1"
+              type="text"
+              disabled={!canEdit}
+              value={party1Name}
+              onChange={(e) => setParty1Name(e.target.value)}
+              placeholder="เว้นว่างเพื่อดึงจากชื่อคู่บ่าวสาวอัตโนมัติ"
+              maxLength={80}
+              className={INPUT_CLASS}
+            />
+          </div>
+          <div>
+            <label htmlFor="set-p2" className={LABEL_CLASS}>ชื่อฝ่ายที่ 2 (สำหรับสรุปค่าใช้จ่ายสองฝ่าย)</label>
+            <input
+              id="set-p2"
+              type="text"
+              disabled={!canEdit}
+              value={party2Name}
+              onChange={(e) => setParty2Name(e.target.value)}
+              placeholder="เว้นว่างเพื่อดึงจากชื่อคู่บ่าวสาวอัตโนมัติ"
+              maxLength={80}
+              className={INPUT_CLASS}
+            />
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

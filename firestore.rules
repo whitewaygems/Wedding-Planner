@@ -63,11 +63,18 @@ service cloud.firestore {
           'ownerId', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'coupleNames', 'weddingDate', 'weddingDateTBD', 'venueName', 'venueAddress',
+          'coupleNames', 'party1Name', 'party2Name', 'defaultSplitParty1Pct',
+          'categorySplitOverrides', 'cateringCalc',
+          'weddingDate', 'weddingDateTBD', 'venueName', 'venueAddress',
           'totalBudget', 'estimatedGuests', 'spouseNationality', 'selectedCeremonies',
           'ownerId', 'createdAt', 'updatedAt'
         ])
         && isStringBounded(data.coupleNames, 1, 160)
+        && (!('party1Name' in data) || isStringBounded(data.party1Name, 0, 80))
+        && (!('party2Name' in data) || isStringBounded(data.party2Name, 0, 80))
+        && (!('defaultSplitParty1Pct' in data) || isNonNegNumber(data.defaultSplitParty1Pct, 100))
+        && (!('categorySplitOverrides' in data) || (data.categorySplitOverrides is map && data.categorySplitOverrides.size() <= 25))
+        && (!('cateringCalc' in data) || (data.cateringCalc is map && data.cateringCalc.size() <= 20))
         && isStringBounded(data.weddingDate, 0, 32)
         && data.weddingDateTBD is bool
         && isStringBounded(data.venueName, 0, 200)
@@ -160,7 +167,8 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'category', 'title', 'estimatedAmount', 'actualAmount', 'paidAmount',
-          'payer', 'dueDate', 'vendorName', 'notes', 'installments', 'createdAt', 'updatedAt'
+          'payer', 'payerType', 'payerDetail', 'splitParty1Pct',
+          'dueDate', 'vendorName', 'notes', 'installments', 'createdAt', 'updatedAt'
         ])
         && isStringBounded(data.category, 1, 60)
         && isStringBounded(data.title, 1, 200)
@@ -168,11 +176,58 @@ service cloud.firestore {
         && isNonNegNumber(data.actualAmount, 1000000000)
         && isNonNegNumber(data.paidAmount, 1000000000)
         && isStringBounded(data.payer, 0, 120)
+        && (!('payerType' in data) || data.payerType in ['party1', 'party2', 'joint', 'sponsor'])
+        && (!('payerDetail' in data) || isStringBounded(data.payerDetail, 0, 120))
+        && (!('splitParty1Pct' in data) || data.splitParty1Pct == null || isNonNegNumber(data.splitParty1Pct, 100))
         && isStringBounded(data.dueDate, 0, 32)
         && isStringBounded(data.vendorName, 0, 160)
         && isStringBounded(data.notes, 0, 1000)
         && isBoundedList(data.installments, 20)
         && (data.installments.size() == 0 || data.installments[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOutboundEnvelope(data) {
+      return data.keys().hasAll([
+          'recipient', 'category', 'quantity', 'amountPerEnvelope', 'preparer',
+          'holder', 'ceremonyPhase', 'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'recipient', 'category', 'quantity', 'amountPerEnvelope', 'preparer',
+          'holder', 'ceremonyPhase', 'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.recipient, 1, 160)
+        && isStringBounded(data.category, 1, 80)
+        && (data.quantity is int || data.quantity is float) && data.quantity >= 1 && data.quantity <= 500
+        && isNonNegNumber(data.amountPerEnvelope, 100000000)
+        && isStringBounded(data.preparer, 0, 120)
+        && isStringBounded(data.holder, 0, 120)
+        && isStringBounded(data.ceremonyPhase, 0, 120)
+        && data.status in ['not_prepared', 'prepared', 'handed']
+        && isStringBounded(data.notes, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuspiciousItem(data) {
+      return data.keys().hasAll([
+          'ceremonyId', 'ceremonyTitle', 'date', 'timeStart', 'timeEnd',
+          'kind', 'location', 'advisor', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ceremonyId', 'ceremonyTitle', 'date', 'timeStart', 'timeEnd',
+          'kind', 'location', 'advisor', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.ceremonyId, 0, 128)
+        && isStringBounded(data.ceremonyTitle, 1, 160)
+        && isStringBounded(data.date, 0, 32)
+        && isStringBounded(data.timeStart, 1, 16)
+        && isStringBounded(data.timeEnd, 0, 16)
+        && data.kind in ['auspicious', 'convenient']
+        && isStringBounded(data.location, 0, 200)
+        && isStringBounded(data.advisor, 0, 120)
+        && isStringBounded(data.notes, 0, 1000)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -258,7 +313,10 @@ service cloud.firestore {
 
     function isValidScheduleItem(data) {
       return data.keys().hasAll(['timeStart', 'timeEnd', 'title', 'location', 'owner', 'notes', 'order', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['timeStart', 'timeEnd', 'title', 'location', 'owner', 'notes', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'timeStart', 'timeEnd', 'title', 'location', 'owner', 'notes', 'order',
+          'sourceAuspiciousId', 'importedTimeStart', 'importedTimeEnd', 'createdAt', 'updatedAt'
+        ])
         && isStringBounded(data.timeStart, 1, 16)
         && isStringBounded(data.timeEnd, 0, 16)
         && isStringBounded(data.title, 1, 200)
@@ -266,6 +324,9 @@ service cloud.firestore {
         && isStringBounded(data.owner, 0, 120)
         && isStringBounded(data.notes, 0, 1000)
         && isNonNegNumber(data.order, 1000)
+        && (!('sourceAuspiciousId' in data) || isStringBounded(data.sourceAuspiciousId, 0, 128))
+        && (!('importedTimeStart' in data) || isStringBounded(data.importedTimeStart, 0, 16))
+        && (!('importedTimeEnd' in data) || isStringBounded(data.importedTimeEnd, 0, 16))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -464,7 +525,9 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'coupleNames', 'weddingDate', 'weddingDateTBD', 'venueName', 'venueAddress',
+          'coupleNames', 'party1Name', 'party2Name', 'defaultSplitParty1Pct',
+          'categorySplitOverrides', 'cateringCalc',
+          'weddingDate', 'weddingDateTBD', 'venueName', 'venueAddress',
           'totalBudget', 'estimatedGuests', 'spouseNationality', 'selectedCeremonies', 'updatedAt'
         ]);
       allow delete: if isValidId(weddingId) && isWeddingOwner(weddingId);
@@ -578,7 +641,54 @@ service cloud.firestore {
           && canEditWedding(weddingId)
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'category', 'title', 'estimatedAmount', 'actualAmount', 'paidAmount',
-            'payer', 'dueDate', 'vendorName', 'notes', 'installments', 'updatedAt'
+            'payer', 'payerType', 'payerDetail', 'splitParty1Pct',
+            'dueDate', 'vendorName', 'notes', 'installments', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
+      }
+
+      // Outbound Envelopes (Strictly Private to Wedding Members)
+      match /outboundEnvelopes/{envelopeId} {
+        allow get: if isValidId(weddingId) && isValidId(envelopeId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(envelopeId)
+          && isValidOutboundEnvelope(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(envelopeId)
+          && isValidOutboundEnvelope(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'recipient', 'category', 'quantity', 'amountPerEnvelope', 'preparer',
+            'holder', 'ceremonyPhase', 'status', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(envelopeId) && canEditWedding(weddingId);
+      }
+
+      // Auspicious Schedule (Strictly Private to Wedding Members)
+      match /auspiciousItems/{itemId} {
+        allow get: if isValidId(weddingId) && isValidId(itemId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidAuspiciousItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidAuspiciousItem(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'ceremonyId', 'ceremonyTitle', 'date', 'timeStart', 'timeEnd',
+            'kind', 'location', 'advisor', 'notes', 'updatedAt'
           ]);
         allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
       }
@@ -669,7 +779,8 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && canEditWedding(weddingId)
           && incoming().diff(existing()).affectedKeys().hasOnly([
-            'timeStart', 'timeEnd', 'title', 'location', 'owner', 'notes', 'order', 'updatedAt'
+            'timeStart', 'timeEnd', 'title', 'location', 'owner', 'notes', 'order',
+            'sourceAuspiciousId', 'importedTimeStart', 'importedTimeEnd', 'updatedAt'
           ]);
         allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
       }

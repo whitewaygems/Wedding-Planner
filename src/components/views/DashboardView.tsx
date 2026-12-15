@@ -9,7 +9,15 @@ import {
   CreditCard,
   Users,
 } from 'lucide-react';
-import { BudgetItem, GuestItem, NavSection, PublicRsvpDoc, TaskItem, WeddingDoc } from '../../types/wedding';
+import {
+  BudgetItem,
+  GuestItem,
+  NavSection,
+  OutboundEnvelopeItem,
+  PublicRsvpDoc,
+  TaskItem,
+  WeddingDoc,
+} from '../../types/wedding';
 import {
   computeBudgetSummary,
   computeGuestSummary,
@@ -25,6 +33,7 @@ export function DashboardView({
   wedding,
   tasks,
   budgetItems,
+  outboundEnvelopes = [],
   guests,
   rsvps,
   canEdit,
@@ -34,6 +43,7 @@ export function DashboardView({
   wedding: WeddingDoc;
   tasks: TaskItem[];
   budgetItems: BudgetItem[];
+  outboundEnvelopes?: OutboundEnvelopeItem[];
   guests: GuestItem[];
   rsvps: PublicRsvpDoc[];
   canEdit: boolean;
@@ -44,7 +54,12 @@ export function DashboardView({
   const doneCount = tasks.filter((t) => t.status === 'done').length;
   const progressPct = tasks.length > 0 ? Math.round((doneCount / tasks.length) * 100) : 0;
 
-  const budgetSummary = computeBudgetSummary(budgetItems, wedding.totalBudget);
+  const budgetSummary = computeBudgetSummary(
+    budgetItems,
+    wedding.totalBudget,
+    new Date(),
+    outboundEnvelopes
+  );
   const guestSummary = computeGuestSummary(guests);
   const newRsvpCount = rsvps.filter((r) => !r.importedToGuests).length;
 

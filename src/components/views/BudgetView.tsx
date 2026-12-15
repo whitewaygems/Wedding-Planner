@@ -1,12 +1,36 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, CheckSquare, Edit3, Plus, Square, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  Calculator,
+  CheckSquare,
+  Edit3,
+  Mail,
+  Plus,
+  Square,
+  Trash2,
+  Wallet,
+} from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   BUDGET_CATEGORIES,
   BudgetCategory,
   BudgetItem,
+  BudgetPayerType,
+  CateringCalcConfig,
+  GuestItem,
+  OutboundEnvelopeItem,
   PaymentInstallment,
+  WeddingDoc,
 } from '../../types/wedding';
+import {
+  clampSplitPct,
+  computeOutboundEnvelopeSummary,
+  derivePartyNames,
+  detectDuplicateEnvelopeBudgetItems,
+  getPayerDisplayLabel,
+  inferBudgetPayerType,
+} from '../../utils/planningLogic';
 import { computeBudgetSummary, formatBaht, formatThaiDate, generateSecureId } from '../../utils/thaiFormat';
 import {
   BTN_GHOST_DANGER,
@@ -18,25 +42,59 @@ import {
   ModalDialog,
   PageHeader,
 } from '../ui/CommonUI';
+import { OutboundEnvelopesTab } from './OutboundEnvelopesTab';
+import { CateringCalculatorTab } from './CateringCalculatorTab';
+import { TwoPartySummaryTab } from './TwoPartySummaryTab';
+
+type BudgetSubTab = 'overview' | 'envelopes' | 'catering' | 'two-party';
 
 export function BudgetView({
-  totalBudget,
+  wedding,
   budgetItems,
+  outboundEnvelopes,
+  guests,
+  ceremonyOptions,
   canEdit,
-  onUpdateTotalBudget,
+  onUpdateWeddingBudgetConfig,
   onSaveItem,
   onDeleteItem,
+  onSaveEnvelope,
+  onDeleteEnvelope,
 }: {
-  totalBudget: number;
+  wedding: WeddingDoc;
   budgetItems: BudgetItem[];
+  outboundEnvelopes: OutboundEnvelopeItem[];
+  guests: GuestItem[];
+  ceremonyOptions: string[];
   canEdit: boolean;
-  onUpdateTotalBudget: (newBudget: number) => Promise<void>;
+  onUpdateWeddingBudgetConfig: (
+    updates: Partial<
+      Pick<
+        WeddingDoc,
+        | 'totalBudget'
+        | 'party1Name'
+        | 'party2Name'
+        | 'defaultSplitParty1Pct'
+        | 'categorySplitOverrides'
+        | 'cateringCalc'
+      >
+    >
+  ) => Promise<void>;
   onSaveItem: (
     id: string | null,
     data: Omit<BudgetItem, 'id' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
   onDeleteItem: (id: string) => Promise<void>;
+  onSaveEnvelope: (
+    id: string | null,
+    data: Omit<OutboundEnvelopeItem, 'id' | 'createdAt' | 'updatedAt'>
+  ) => Promise<void>;
+  onDeleteEnvelope: (id: string) => Promise<void>;
 }) {
+  const totalBudget = wedding.totalBudget;
+  const { party1Name, party2Name } = useMemo(() => derivePartyNames(wedding), [wedding]);
+
+  const [activeTab, setActiveTab] = useState<BudgetSubTab>('overview');
   const [catFilter, setCatFilter] = useState<'all' | BudgetCategory>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<BudgetItem | null>(null);
@@ -49,7 +107,9 @@ export function BudgetView({
   const [estimatedAmount, setEstimatedAmount] = useState('0');
   const [actualAmount, setActualAmount] = useState('0');
   const [paidAmount, setPaidAmount] = useState('0');
-  const [payer, setPayer] = useState('');
+  const [payerType, setPayerType] = useState<BudgetPayerType>('joint');
+  const [payerDetail, setPayerDetail] = useState('');
+  const [splitPctDraft, setSplitPctDraft] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [vendorName, setVendorName] = useState('');
   const [notes, setNotes] = useState('');
@@ -57,8 +117,23 @@ export function BudgetView({
   const [saving, setSaving] = useState(false);
 
   const summary = useMemo(
-    () => computeBudgetSummary(budgetItems, totalBudget),
-    [budgetItems, totalBudget]
+    () => computeBudgetSummary(budgetItems, totalBudget, new Date(), outboundEnvelopes),
+    [budgetItems, totalBudget, outboundEnvelopes]
+  );
+
+  const envelopeSummary = useMemo(
+    () => computeOutboundEnvelopeSummary(outboundEnvelopes),
+    [outboundEnvelopes]
+  );
+
+  const duplicateWarnings = useMemo(
+    () => detectDuplicateEnvelopeBudgetItems(outboundEnvelopes, budgetItems),
+    [outboundEnvelopes, budgetItems]
+  );
+
+  const foodBudgetItems = useMemo(
+    () => budgetItems.filter((item) => item.category === 'อาหาร'),
+    [budgetItems]
   );
 
   const filteredItems = useMemo(() => {
@@ -85,7 +160,9 @@ export function BudgetView({
     setEstimatedAmount('0');
     setActualAmount('0');
     setPaidAmount('0');
-    setPayer('');
+    setPayerType('joint');
+    setPayerDetail('');
+    setSplitPctDraft('');
     setDueDate('');
     setVendorName('');
     setNotes('');
@@ -100,7 +177,17 @@ export function BudgetView({
     setEstimatedAmount(String(item.estimatedAmount));
     setActualAmount(String(item.actualAmount));
     setPaidAmount(String(item.paidAmount));
-    setPayer(item.payer);
+    const inferredType = inferBudgetPayerType(item.payerType, item.payer, party1Name, party2Name);
+    setPayerType(inferredType);
+    setPayerDetail(
+      item.payerDetail ||
+        (inferredType === 'sponsor' ? item.payer : '')
+    );
+    setSplitPctDraft(
+      item.splitParty1Pct !== null && item.splitParty1Pct !== undefined
+        ? String(item.splitParty1Pct)
+        : ''
+    );
     setDueDate(item.dueDate);
     setVendorName(item.vendorName);
     setNotes(item.notes);
@@ -109,6 +196,7 @@ export function BudgetView({
   };
 
   const addInstallmentRow = () => {
+    const labelText = getPayerDisplayLabel(payerType, payerDetail, party1Name, party2Name);
     setInstallments((prev) => [
       ...prev.slice(0, 19),
       {
@@ -117,7 +205,9 @@ export function BudgetView({
         amount: 0,
         dueDate: '',
         paid: false,
-        payer: payer || '',
+        payer: labelText,
+        payerType,
+        payerDetail: payerType === 'sponsor' ? payerDetail.trim().slice(0, 120) : '',
       },
     ]);
   };
@@ -131,6 +221,12 @@ export function BudgetView({
         installments.length > 0
           ? installments.reduce((sum, i) => sum + (i.paid ? Math.max(0, Number(i.amount) || 0) : 0), 0)
           : Math.max(0, Number(paidAmount) || 0);
+      const cleanDetail = payerType === 'sponsor' ? payerDetail.trim().slice(0, 120) : '';
+      const payerLabel = getPayerDisplayLabel(payerType, cleanDetail, party1Name, party2Name);
+      const parsedSplit =
+        splitPctDraft.trim() === ''
+          ? null
+          : clampSplitPct(Number(splitPctDraft), wedding.defaultSplitParty1Pct ?? 50);
 
       await onSaveItem(editing?.id ?? null, {
         category,
@@ -138,7 +234,10 @@ export function BudgetView({
         estimatedAmount: Math.max(0, Number(estimatedAmount) || 0),
         actualAmount: Math.max(0, Number(actualAmount) || 0),
         paidAmount: computedPaid,
-        payer: payer.trim().slice(0, 120),
+        payer: payerLabel.slice(0, 120),
+        payerType,
+        payerDetail: cleanDetail,
+        splitParty1Pct: parsedSplit,
         dueDate,
         vendorName: vendorName.trim().slice(0, 160),
         notes: notes.trim().slice(0, 1000),
@@ -163,6 +262,9 @@ export function BudgetView({
       actualAmount: item.actualAmount,
       paidAmount: nextPaid,
       payer: item.payer,
+      payerType: item.payerType,
+      payerDetail: item.payerDetail,
+      splitParty1Pct: item.splitParty1Pct ?? null,
       dueDate: item.dueDate,
       vendorName: item.vendorName,
       notes: item.notes,
@@ -170,23 +272,174 @@ export function BudgetView({
     });
   };
 
+  const handleApplyCateringEstimate = async (
+    targetBudgetItemId: string | null,
+    newEstimatedAmount: number,
+    summaryNote: string
+  ) => {
+    if (targetBudgetItemId) {
+      const existing = budgetItems.find((b) => b.id === targetBudgetItemId);
+      if (existing) {
+        const mergedNotes = existing.notes
+          ? `${existing.notes.replace(/\[คำนวณค่าอาหาร:.*?\]/g, '').trim()} [คำนวณค่าอาหาร: ${summaryNote}]`.trim()
+          : `[คำนวณค่าอาหาร: ${summaryNote}]`;
+        await onSaveItem(existing.id, {
+          category: existing.category,
+          title: existing.title,
+          estimatedAmount: newEstimatedAmount,
+          actualAmount: existing.actualAmount,
+          paidAmount: existing.paidAmount,
+          payer: existing.payer,
+          payerType: existing.payerType,
+          payerDetail: existing.payerDetail,
+          splitParty1Pct: existing.splitParty1Pct ?? null,
+          dueDate: existing.dueDate,
+          vendorName: existing.vendorName,
+          notes: mergedNotes.slice(0, 1000),
+          installments: existing.installments,
+        });
+        return;
+      }
+    }
+    await onSaveItem(null, {
+      category: 'อาหาร',
+      title: 'ค่าอาหารและโต๊ะเลี้ยง (จากตัวคำนวณค่าอาหาร)',
+      estimatedAmount: newEstimatedAmount,
+      actualAmount: 0,
+      paidAmount: 0,
+      payer: 'กองกลาง',
+      payerType: 'joint',
+      payerDetail: '',
+      splitParty1Pct: null,
+      dueDate: '',
+      vendorName: wedding.venueName || '',
+      notes: `[คำนวณค่าอาหาร: ${summaryNote}]`.slice(0, 1000),
+      installments: [],
+    });
+  };
+
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="งบประมาณและงวดชำระ"
-        subtitle="แยก 16 หมวดงานแต่งงาน ครอบคลุมสินสอด ของในพิธี เดินทาง ที่พัก ฮันนีมูน และเงินสำรอง"
-        action={
-          canEdit && (
-            <button type="button" onClick={openAdd} className={BTN_PRIMARY}>
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              เพิ่มรายการงบ
-            </button>
-          )
-        }
-      />
+      <div className="no-print space-y-5">
+        <PageHeader
+          title="งบประมาณและงวดชำระ"
+          subtitle="จัดการงบ 17 หมวดงานแต่ง ซองที่ต้องจ่าย คำนวณค่าอาหาร และสรุปค่าใช้จ่ายสองฝ่ายในที่เดียว"
+          action={
+            canEdit && activeTab === 'overview' ? (
+              <button type="button" onClick={openAdd} className={BTN_PRIMARY}>
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                เพิ่มรายการงบ
+              </button>
+            ) : undefined
+          }
+        />
 
-      {/* Over-budget alert */}
-      {summary.isOverBudget && (
+        {/* 4 Sub-tabs */}
+        <div
+          className="flex items-center gap-1 p-1 bg-[#F3EDE3] rounded-xl overflow-x-auto"
+          role="tablist"
+          aria-label="หมวดย่อยงบประมาณ"
+        >
+          {[
+            { id: 'overview' as const, label: 'ภาพรวมและรายการงบ', icon: Wallet },
+            {
+              id: 'envelopes' as const,
+              label: `ซองที่ต้องจ่าย (${outboundEnvelopes.length})`,
+              icon: Mail,
+            },
+            { id: 'catering' as const, label: 'คำนวณค่าอาหาร', icon: Calculator },
+            { id: 'two-party' as const, label: 'สรุปสองฝ่าย', icon: ArrowRightLeft },
+          ].map((t) => {
+            const Icon = t.icon;
+            const selected = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                role="tab"
+                type="button"
+                aria-selected={selected}
+                onClick={() => setActiveTab(t.id)}
+                className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-sm font-medium whitespace-nowrap min-h-[40px] transition-colors ${
+                  selected
+                    ? 'bg-white text-[#964B5B] shadow-xs'
+                    : 'text-[#6B6058] hover:text-[#2C2623]'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {activeTab === 'envelopes' && (
+        <OutboundEnvelopesTab
+          wedding={wedding}
+          envelopes={outboundEnvelopes}
+          budgetItems={budgetItems}
+          ceremonyOptions={ceremonyOptions}
+          canEdit={canEdit}
+          onSaveEnvelope={onSaveEnvelope}
+          onDeleteEnvelope={onDeleteEnvelope}
+          onNavigateToBudgetList={() => setActiveTab('overview')}
+        />
+      )}
+
+      {activeTab === 'catering' && (
+        <CateringCalculatorTab
+          savedConfig={wedding.cateringCalc}
+          guests={guests}
+          foodBudgetItems={foodBudgetItems}
+          canEdit={canEdit}
+          onSaveConfig={(cateringCalc: CateringCalcConfig) =>
+            onUpdateWeddingBudgetConfig({ cateringCalc })
+          }
+          onApplyToFoodBudget={handleApplyCateringEstimate}
+        />
+      )}
+
+      {activeTab === 'two-party' && (
+        <TwoPartySummaryTab
+          wedding={wedding}
+          budgetItems={budgetItems}
+          canEdit={canEdit}
+          onUpdateWeddingSplit={(updates) => onUpdateWeddingBudgetConfig(updates)}
+          onUpdateBudgetItem={(id, data) => onSaveItem(id, data)}
+        />
+      )}
+
+      {activeTab === 'overview' && (
+        <div className="space-y-6">
+          {/* Duplicate envelope warning */}
+          {duplicateWarnings.length > 0 && (
+            <div
+              role="alert"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]"
+            >
+              <div className="flex items-start gap-3">
+                <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0" aria-hidden="true" />
+                <div className="text-sm">
+                  <p className="font-semibold">
+                    พบรายการที่อาจซ้ำกับแท็บ “ซองที่ต้องจ่าย” ({duplicateWarnings.length} รายการ)
+                  </p>
+                  <p className="text-xs text-[#78350F] mt-0.5">
+                    ระบบนับยอดรวมซองที่ต้องจ่าย ({formatBaht(envelopeSummary.totalAmount)}) เข้าหมวด “ซองและค่าตอบแทน” ให้อัตโนมัติ และไม่นับซ้ำรายการในหมวดเดียวกัน
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('envelopes')}
+                className="text-xs font-semibold underline underline-offset-2 whitespace-nowrap self-start sm:self-center"
+              >
+                ดูซองที่ต้องจ่าย
+              </button>
+            </div>
+          )}
+
+          {/* Over-budget alert */}
+          {summary.isOverBudget && (
         <div
           role="alert"
           className="flex items-start gap-3 px-5 py-4 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B]"
@@ -225,7 +478,9 @@ export function BudgetView({
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await onUpdateTotalBudget(Math.max(0, Number(totalDraft) || 0));
+                await onUpdateWeddingBudgetConfig({
+                  totalBudget: Math.max(0, Number(totalDraft) || 0),
+                });
                 setEditingTotal(false);
               }}
               className="mt-2 flex items-center gap-2"
@@ -383,7 +638,8 @@ export function BudgetView({
       </div>
 
       {/* Budget Table */}
-      {filteredItems.length === 0 ? (
+      {filteredItems.length === 0 &&
+      !(outboundEnvelopes.length > 0 && (catFilter === 'all' || catFilter === 'ซองและค่าตอบแทน')) ? (
         <EmptyState
           title="ยังไม่มีรายการในหมวดนี้"
           description="เพิ่มรายการค่าใช้จ่ายเพื่อติดตามงบตั้งไว้ ราคาจริง งวดชำระ และผู้รับผิดชอบ"
@@ -463,9 +719,55 @@ export function BudgetView({
                     </tr>
                   );
                 })}
+                {outboundEnvelopes.length > 0 &&
+                  (catFilter === 'all' || catFilter === 'ซองและค่าตอบแทน') && (
+                    <tr className="bg-[#FDF6F7]/70">
+                      <td className="py-3.5 px-4">
+                        <p className="font-medium text-[#2C2623]">
+                          รวมซองที่ต้องจ่าย ({envelopeSummary.totalEnvelopesCount} ซอง · {outboundEnvelopes.length} รายการ)
+                        </p>
+                        <p className="text-xs text-[#964B5B] mt-0.5">
+                          ซองและค่าตอบแทน · คำนวณอัตโนมัติจากแท็บซองที่ต้องจ่าย
+                        </p>
+                      </td>
+                      <td className="py-3.5 px-4 text-right tabular-nums text-[#5C534C]">
+                        {formatBaht(envelopeSummary.totalAmount)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right tabular-nums font-medium text-[#2C2623]">
+                        {formatBaht(envelopeSummary.totalAmount)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right tabular-nums text-[#5F7A61]">
+                        {formatBaht(envelopeSummary.byStatus.handed.totalAmount)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right tabular-nums text-[#964B5B]">
+                        {formatBaht(
+                          Math.max(
+                            0,
+                            envelopeSummary.totalAmount - envelopeSummary.byStatus.handed.totalAmount
+                          )
+                        )}
+                      </td>
+                      <td className="py-3.5 px-4 text-xs text-[#6B6058]">
+                        ส่งมอบแล้ว {envelopeSummary.byStatus.handed.envelopeCount}/{envelopeSummary.totalEnvelopesCount} ซอง
+                      </td>
+                      {canEdit && (
+                        <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('envelopes')}
+                            className="text-xs font-medium text-[#964B5B] hover:underline px-2 py-1"
+                          >
+                            จัดการซอง
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  )}
               </tbody>
             </table>
           </div>
+        </div>
+      )}
         </div>
       )}
 
@@ -545,15 +847,48 @@ export function BudgetView({
             )}
 
             <div>
-              <label htmlFor="bg-payer" className={LABEL_CLASS}>ผู้จ่าย</label>
-              <input
-                id="bg-payer"
-                type="text"
-                value={payer}
-                onChange={(e) => setPayer(e.target.value)}
-                placeholder="เช่น กองกลางคู่บ่าวสาว / ครอบครัว"
-                maxLength={120}
+              <label htmlFor="bg-payer-type" className={LABEL_CLASS}>ผู้จ่าย</label>
+              <select
+                id="bg-payer-type"
+                value={payerType}
+                onChange={(e) => setPayerType(e.target.value as BudgetPayerType)}
                 className={INPUT_CLASS}
+              >
+                <option value="party1">{party1Name} (ฝ่ายที่ 1)</option>
+                <option value="party2">{party2Name} (ฝ่ายที่ 2)</option>
+                <option value="joint">กองกลาง</option>
+                <option value="sponsor">ผู้ใหญ่ / ผู้สนับสนุน (ระบุชื่อได้)</option>
+              </select>
+            </div>
+
+            {payerType === 'sponsor' && (
+              <div>
+                <label htmlFor="bg-payer-detail" className={LABEL_CLASS}>ชื่อผู้ใหญ่ / ผู้สนับสนุน</label>
+                <input
+                  id="bg-payer-detail"
+                  type="text"
+                  value={payerDetail}
+                  onChange={(e) => setPayerDetail(e.target.value)}
+                  placeholder="เช่น คุณพ่อคุณแม่ / ญาติผู้ใหญ่"
+                  maxLength={120}
+                  className={INPUT_CLASS}
+                />
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="bg-split-pct" className={LABEL_CLASS}>
+                สัดส่วน {party1Name} เฉพาะรายการนี้ (%) — เว้นว่างเพื่อใช้ค่าหมวด/ค่าเริ่มต้น
+              </label>
+              <input
+                id="bg-split-pct"
+                type="number"
+                min={0}
+                max={100}
+                value={splitPctDraft}
+                onChange={(e) => setSplitPctDraft(e.target.value)}
+                placeholder={`ค่าเริ่มต้น ${wedding.defaultSplitParty1Pct ?? 50}%`}
+                className={`${INPUT_CLASS} tabular-nums`}
               />
             </div>
 

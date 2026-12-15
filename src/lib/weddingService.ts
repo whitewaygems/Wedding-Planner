@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
+  AuspiciousItem,
   BudgetItem,
   CeremonyItem,
   DayOpItem,
@@ -22,6 +23,7 @@ import {
   GuestItem,
   InviteCodeDoc,
   MemberRole,
+  OutboundEnvelopeItem,
   PostWeddingItem,
   PublicInvitationDoc,
   PublicRsvpDoc,
@@ -315,6 +317,11 @@ export async function updateWeddingSettings(
     Pick<
       WeddingDoc,
       | 'coupleNames'
+      | 'party1Name'
+      | 'party2Name'
+      | 'defaultSplitParty1Pct'
+      | 'categorySplitOverrides'
+      | 'cateringCalc'
       | 'weddingDate'
       | 'weddingDateTBD'
       | 'venueName'
@@ -719,7 +726,9 @@ export type WorkspaceState = {
   members: WeddingMember[];
   tasks: TaskItem[];
   ceremonies: CeremonyItem[];
+  auspiciousItems: AuspiciousItem[];
   budgetItems: BudgetItem[];
+  outboundEnvelopes: OutboundEnvelopeItem[];
   guests: GuestItem[];
   tables: SeatingTable[];
   vendors: VendorItem[];

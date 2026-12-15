@@ -3,6 +3,7 @@ import { CheckSquare, Download, FileText, Plus, Printer, Square, Trash2 } from '
 import {
   BudgetItem,
   GuestItem,
+  OutboundEnvelopeItem,
   PostWeddingItem,
   PostWeddingKind,
   ScheduleItem,
@@ -41,6 +42,7 @@ export function PostWeddingView({
   postItems,
   tasks,
   budgetItems,
+  outboundEnvelopes = [],
   guests,
   tables,
   scheduleItems,
@@ -52,6 +54,7 @@ export function PostWeddingView({
   postItems: PostWeddingItem[];
   tasks: TaskItem[];
   budgetItems: BudgetItem[];
+  outboundEnvelopes?: OutboundEnvelopeItem[];
   guests: GuestItem[];
   tables: SeatingTable[];
   scheduleItems: ScheduleItem[];
@@ -70,7 +73,12 @@ export function PostWeddingView({
   const [notes, setNotes] = useState('');
   const [printScope, setPrintScope] = useState<ReportScope>('all');
 
-  const budgetSummary = computeBudgetSummary(budgetItems, wedding.totalBudget);
+  const budgetSummary = computeBudgetSummary(
+    budgetItems,
+    wedding.totalBudget,
+    new Date(),
+    outboundEnvelopes
+  );
   const guestSummary = computeGuestSummary(guests);
   const guestsNotThanked = guests.filter((g) => !g.thankYouSent).length;
   const sortedTables = [...tables].sort((a, b) => a.order - b.order);

@@ -30,6 +30,7 @@ import {
   WorkspaceState,
 } from './lib/weddingService';
 import {
+  AuspiciousItem,
   BudgetItem,
   CeremonyItem,
   DayOpItem,
@@ -38,6 +39,7 @@ import {
   InviteCodeDoc,
   MemberRole,
   NavSection,
+  OutboundEnvelopeItem,
   PostWeddingItem,
   PublicInvitationDoc,
   PublicRsvpDoc,
@@ -68,6 +70,7 @@ import { OnboardingView } from './components/views/OnboardingView';
 import { DashboardView } from './components/views/DashboardView';
 import { ChecklistView } from './components/views/ChecklistView';
 import { CeremoniesView } from './components/views/CeremoniesView';
+import { AuspiciousScheduleView } from './components/views/AuspiciousScheduleView';
 import { BudgetView } from './components/views/BudgetView';
 import { GuestsView } from './components/views/GuestsView';
 import { InvitationEditorView } from './components/views/InvitationEditorView';
@@ -84,6 +87,8 @@ const EMPTY_WORKSPACE: WorkspaceState = {
   tasks: [],
   ceremonies: [],
   budgetItems: [],
+  outboundEnvelopes: [],
+  auspiciousItems: [],
   guests: [],
   tables: [],
   vendors: [],
@@ -139,6 +144,8 @@ function createLocalTemplateWorkspace(input: CreateWeddingInput): WorkspaceState
       ...b,
       id: generateSecureId(10),
     })),
+    outboundEnvelopes: [],
+    auspiciousItems: [],
     guests: [],
     tables: [],
     vendors: [],
@@ -368,6 +375,18 @@ function WeddingPlannerApp() {
         `weddings/${activeWeddingId}/budgetItems`,
         200,
         (budgetItems) => setWorkspace((prev) => ({ ...prev, budgetItems })),
+        onSubError
+      ),
+      subscribeSubcollection<OutboundEnvelopeItem>(
+        `weddings/${activeWeddingId}/outboundEnvelopes`,
+        200,
+        (outboundEnvelopes) => setWorkspace((prev) => ({ ...prev, outboundEnvelopes })),
+        onSubError
+      ),
+      subscribeSubcollection<AuspiciousItem>(
+        `weddings/${activeWeddingId}/auspiciousItems`,
+        100,
+        (auspiciousItems) => setWorkspace((prev) => ({ ...prev, auspiciousItems })),
         onSubError
       ),
       subscribeSubcollection<GuestItem>(
@@ -713,6 +732,7 @@ function WeddingPlannerApp() {
           wedding={wedding}
           tasks={workspace.tasks}
           budgetItems={workspace.budgetItems}
+          outboundEnvelopes={workspace.outboundEnvelopes}
           guests={workspace.guests}
           rsvps={workspace.rsvps}
           canEdit={canEdit}
@@ -774,22 +794,67 @@ function WeddingPlannerApp() {
         />
       )}
 
+      {activeSection === 'auspicious' && (
+        <AuspiciousScheduleView
+          wedding={wedding}
+          auspiciousItems={workspace.auspiciousItems}
+          ceremonies={workspace.ceremonies}
+          scheduleItems={workspace.scheduleItems}
+          canEdit={canEdit}
+          onSaveAuspicious={(id, data) =>
+            mutateSub<AuspiciousItem>('auspiciousItems', 'auspiciousItems', id, data)
+          }
+          onDeleteAuspicious={(id) =>
+            removeSub<AuspiciousItem>('auspiciousItems', 'auspiciousItems', id)
+          }
+          onImportToSchedule={async (cues) => {
+            for (const cue of cues) {
+              await mutateSub<ScheduleItem>('scheduleItems', 'scheduleItems', null, cue);
+            }
+          }}
+          onSyncDriftScheduleItem={async (sch, aus) => {
+            const kindLabel = aus.kind === 'auspicious' ? 'ฤกษ์ดี' : 'ฤกษ์สะดวก';
+            await mutateSub<ScheduleItem>('scheduleItems', 'scheduleItems', sch.id, {
+              timeStart: aus.timeStart,
+              timeEnd: aus.timeEnd || '',
+              title: `${aus.ceremonyTitle} (${kindLabel})`.slice(0, 200),
+              location: aus.location || sch.location,
+              owner: sch.owner,
+              notes: sch.notes,
+              order: sch.order,
+              sourceAuspiciousId: aus.id,
+              importedTimeStart: aus.timeStart,
+              importedTimeEnd: aus.timeEnd || '',
+            });
+          }}
+        />
+      )}
+
       {activeSection === 'budget' && (
         <BudgetView
-          totalBudget={wedding.totalBudget}
+          wedding={wedding}
           budgetItems={workspace.budgetItems}
+          outboundEnvelopes={workspace.outboundEnvelopes}
+          guests={workspace.guests}
+          ceremonyOptions={ceremonyLabelsForGuests}
           canEdit={canEdit}
-          onUpdateTotalBudget={async (newBudget) => {
+          onUpdateWeddingBudgetConfig={async (updates) => {
             if (isLocalAutostart) {
               setWorkspace((prev) =>
-                prev.wedding ? { ...prev, wedding: { ...prev.wedding, totalBudget: newBudget } } : prev
+                prev.wedding ? { ...prev, wedding: { ...prev.wedding, ...updates } } : prev
               );
               return;
             }
-            await updateWeddingSettings(wedding.id, currentUserId, { totalBudget: newBudget });
+            await updateWeddingSettings(wedding.id, currentUserId, updates);
           }}
           onSaveItem={(id, data) => mutateSub<BudgetItem>('budgetItems', 'budgetItems', id, data)}
           onDeleteItem={(id) => removeSub<BudgetItem>('budgetItems', 'budgetItems', id)}
+          onSaveEnvelope={(id, data) =>
+            mutateSub<OutboundEnvelopeItem>('outboundEnvelopes', 'outboundEnvelopes', id, data)
+          }
+          onDeleteEnvelope={(id) =>
+            removeSub<OutboundEnvelopeItem>('outboundEnvelopes', 'outboundEnvelopes', id)
+          }
         />
       )}
 
@@ -971,11 +1036,27 @@ function WeddingPlannerApp() {
         <WeddingDayView
           scheduleItems={workspace.scheduleItems}
           dayOps={workspace.dayOps}
+          auspiciousItems={workspace.auspiciousItems}
           canEdit={canEdit}
           onSaveSchedule={(id, data) =>
             mutateSub<ScheduleItem>('scheduleItems', 'scheduleItems', id, data)
           }
           onDeleteSchedule={(id) => removeSub<ScheduleItem>('scheduleItems', 'scheduleItems', id)}
+          onSyncAuspiciousDrift={async (sch, aus) => {
+            const kindLabel = aus.kind === 'auspicious' ? 'ฤกษ์ดี' : 'ฤกษ์สะดวก';
+            await mutateSub<ScheduleItem>('scheduleItems', 'scheduleItems', sch.id, {
+              timeStart: aus.timeStart,
+              timeEnd: aus.timeEnd || '',
+              title: `${aus.ceremonyTitle} (${kindLabel})`.slice(0, 200),
+              location: aus.location || sch.location,
+              owner: sch.owner,
+              notes: sch.notes,
+              order: sch.order,
+              sourceAuspiciousId: aus.id,
+              importedTimeStart: aus.timeStart,
+              importedTimeEnd: aus.timeEnd || '',
+            });
+          }}
           onSaveDayOp={(id, data) => mutateSub<DayOpItem>('dayOps', 'dayOps', id, data)}
           onDeleteDayOp={(id) => removeSub<DayOpItem>('dayOps', 'dayOps', id)}
         />
@@ -1006,6 +1087,7 @@ function WeddingPlannerApp() {
           postItems={workspace.postItems}
           tasks={workspace.tasks}
           budgetItems={workspace.budgetItems}
+          outboundEnvelopes={workspace.outboundEnvelopes}
           guests={workspace.guests}
           tables={workspace.tables}
           scheduleItems={workspace.scheduleItems}

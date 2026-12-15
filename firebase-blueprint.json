@@ -19,6 +19,11 @@
       "type": "object",
       "properties": {
         "coupleNames": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "party1Name": { "type": "string", "maxLength": 80 },
+        "party2Name": { "type": "string", "maxLength": 80 },
+        "defaultSplitParty1Pct": { "type": "number" },
+        "categorySplitOverrides": { "type": "object" },
+        "cateringCalc": { "type": "object" },
         "weddingDate": { "type": "string", "maxLength": 32 },
         "weddingDateTBD": { "type": "boolean" },
         "venueName": { "type": "string", "maxLength": 200 },
@@ -116,6 +121,9 @@
         "actualAmount": { "type": "number" },
         "paidAmount": { "type": "number" },
         "payer": { "type": "string", "maxLength": 120 },
+        "payerType": { "type": "string", "enum": ["party1", "party2", "joint", "sponsor"] },
+        "payerDetail": { "type": "string", "maxLength": 120 },
+        "splitParty1Pct": { "type": "number" },
         "dueDate": { "type": "string", "maxLength": 32 },
         "vendorName": { "type": "string", "maxLength": 160 },
         "notes": { "type": "string", "maxLength": 1000 },
@@ -124,6 +132,44 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["category", "title", "estimatedAmount", "actualAmount", "paidAmount", "installments", "createdAt", "updatedAt"]
+    },
+    "OutboundEnvelope": {
+      "title": "OutboundEnvelope",
+      "description": "Private outgoing wedding envelope/honorarium payment item.",
+      "type": "object",
+      "properties": {
+        "recipient": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "quantity": { "type": "number" },
+        "amountPerEnvelope": { "type": "number" },
+        "preparer": { "type": "string", "maxLength": 120 },
+        "holder": { "type": "string", "maxLength": 120 },
+        "ceremonyPhase": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["not_prepared", "prepared", "handed"] },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipient", "category", "quantity", "amountPerEnvelope", "status", "createdAt", "updatedAt"]
+    },
+    "AuspiciousItem": {
+      "title": "AuspiciousItem",
+      "description": "Private manually entered auspicious or convenient ceremony time entry.",
+      "type": "object",
+      "properties": {
+        "ceremonyId": { "type": "string", "maxLength": 128 },
+        "ceremonyTitle": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "date": { "type": "string", "maxLength": 32 },
+        "timeStart": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "timeEnd": { "type": "string", "maxLength": 16 },
+        "kind": { "type": "string", "enum": ["auspicious", "convenient"] },
+        "location": { "type": "string", "maxLength": 200 },
+        "advisor": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ceremonyTitle", "timeStart", "kind", "createdAt", "updatedAt"]
     },
     "Guest": {
       "title": "Guest",
@@ -205,6 +251,9 @@
         "owner": { "type": "string", "maxLength": 120 },
         "notes": { "type": "string", "maxLength": 1000 },
         "order": { "type": "number" },
+        "sourceAuspiciousId": { "type": "string", "maxLength": 128 },
+        "importedTimeStart": { "type": "string", "maxLength": 16 },
+        "importedTimeEnd": { "type": "string", "maxLength": 16 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -350,7 +399,15 @@
     },
     "/weddings/{weddingId}/budgetItems/{itemId}": {
       "schema": { "$ref": "#/entities/BudgetItem" },
-      "description": "Budget line items and payment installments."
+      "description": "Budget line items, payer assignment, split overrides, and payment installments."
+    },
+    "/weddings/{weddingId}/outboundEnvelopes/{envelopeId}": {
+      "schema": { "$ref": "#/entities/OutboundEnvelope" },
+      "description": "Private outgoing envelopes and honorariums prepared for ceremonies and crew."
+    },
+    "/weddings/{weddingId}/auspiciousItems/{itemId}": {
+      "schema": { "$ref": "#/entities/AuspiciousItem" },
+      "description": "Private manually entered auspicious times table."
     },
     "/weddings/{weddingId}/guests/{guestId}": {
       "schema": { "$ref": "#/entities/Guest" },
