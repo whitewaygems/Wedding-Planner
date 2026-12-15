@@ -1,0 +1,732 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType } from './firebase';
+import {
+  BudgetItem,
+  CeremonyItem,
+  DayOpItem,
+  FIELD_LIMITS,
+  GuestbookWishDoc,
+  GuestItem,
+  InviteCodeDoc,
+  MemberRole,
+  PostWeddingItem,
+  PublicInvitationDoc,
+  PublicRsvpDoc,
+  ScheduleItem,
+  SeatingTable,
+  SpouseNationality,
+  TaskItem,
+  UserMembership,
+  VendorItem,
+  WeddingDoc,
+  WeddingMember,
+} from '../types/wedding';
+import {
+  generateInitialBudgetItems,
+  generateInitialCeremonies,
+  generateInitialChecklist,
+  generateInitialDayOps,
+  generateInitialPostWeddingItems,
+  generateInitialPublicSchedule,
+  generateInitialSchedule,
+  THAI_CEREMONY_TEMPLATES,
+} from '../data/thaiTemplates';
+import { generateSecureId, sanitizeUrl } from '../utils/thaiFormat';
+
+export interface CreateWeddingInput {
+  coupleNames: string;
+  weddingDate: string;
+  weddingDateTBD: boolean;
+  venueName: string;
+  venueAddress: string;
+  totalBudget: number;
+  estimatedGuests: number;
+  spouseNationality: SpouseNationality;
+  selectedCeremonies: string[];
+}
+
+export async function createWeddingWorkspace(
+  user: { uid: string; email: string; displayName: string },
+  input: CreateWeddingInput
+): Promise<string> {
+  const weddingId = generateSecureId(18);
+  const weddingPath = `weddings/${weddingId}`;
+
+  const coupleNames = input.coupleNames.trim().slice(0, FIELD_LIMITS.coupleNames);
+  const weddingDate = input.weddingDateTBD ? '' : input.weddingDate.trim().slice(0, 32);
+  const venueName = input.venueName.trim().slice(0, FIELD_LIMITS.venueName);
+  const venueAddress = input.venueAddress.trim().slice(0, FIELD_LIMITS.venueAddress);
+  const totalBudget = Math.max(0, Math.round(Number(input.totalBudget) || 0));
+  const estimatedGuests = Math.max(0, Math.round(Number(input.estimatedGuests) || 0));
+  const selectedCeremonies = input.selectedCeremonies.slice(0, 18);
+
+  const ceremonyLabels = THAI_CEREMONY_TEMPLATES.filter((c) => selectedCeremonies.includes(c.id))
+    .map((c) => c.label)
+    .slice(0, FIELD_LIMITS.maxRsvpOptions);
+
+  try {
+    const batch1 = writeBatch(db);
+    const now = serverTimestamp();
+
+    batch1.set(doc(db, 'weddings', weddingId), {
+      coupleNames,
+      weddingDate,
+      weddingDateTBD: Boolean(input.weddingDateTBD),
+      venueName,
+      venueAddress,
+      totalBudget,
+      estimatedGuests,
+      spouseNationality: input.spouseNationality,
+      selectedCeremonies,
+      ownerId: user.uid,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    batch1.set(doc(db, 'weddings', weddingId, 'members', user.uid), {
+      userId: user.uid,
+      email: (user.email || '').slice(0, 200),
+      displayName: (user.displayName || 'คู่บ่าวสาว').slice(0, 120),
+      role: 'owner' as MemberRole,
+      addedBy: user.uid,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    batch1.set(doc(db, 'users', user.uid, 'memberships', weddingId), {
+      weddingId,
+      role: 'owner' as MemberRole,
+      coupleNames,
+      weddingDate,
+      joinedAt: now,
+    });
+
+    batch1.set(doc(db, 'publicInvitations', weddingId), {
+      weddingId,
+      theme: 'rose-cream',
+      coupleNames,
+      coupleNamesEn: '',
+      saveTheDateHeadline: 'Save the Date · ขอเรียนเชิญร่วมงานมงคลสมรส',
+      saveTheDateHeadlineEn: 'Save the Date · Wedding Invitation',
+      weddingDate,
+      weddingDateTBD: Boolean(input.weddingDateTBD),
+      venueName,
+      venueNameEn: '',
+      venueAddress,
+      mapUrl: '',
+      travelInfoTh: '',
+      travelInfoEn: '',
+      storyTh: '',
+      storyEn: '',
+      welcomeMessage: 'ขอเรียนเชิญทุกท่านร่วมเป็นเกียรติและแสดงความยินดีในวันสำคัญของเรา',
+      welcomeMessageEn: 'With joyful hearts, we invite you to celebrate our wedding day.',
+      dressCodeTitle: 'โทนสีงานแต่งงาน / Dress Code',
+      dressCodeNote: 'ครีม ชมพูกุหลาบ เขียวเสจ หรือโทนสุภาพ',
+      dressCodeNoteEn: 'Cream, dusty rose, sage green, or soft neutral tones',
+      dressCodeColors: ['#F4EFE6', '#D8A7B1', '#8FA992', '#C5B49A'],
+      coverImageUrl: '',
+      galleryUrls: [],
+      schedule: generateInitialPublicSchedule(selectedCeremonies),
+      rsvpCeremonyOptions: ceremonyLabels.length > 0 ? ceremonyLabels : ['พิธีเช้า', 'งานฉลองมงคลสมรส'],
+      rsvpCustomQuestions: [],
+      rsvpDeadline: '',
+      rsvpEnabled: true,
+      guestbookEnabled: true,
+      giftQrEnabled: false,
+      giftQrImageUrl: '',
+      giftAccountNote: '',
+      published: false,
+      updatedAt: now,
+    });
+
+    await batch1.commit();
+
+    const batch2 = writeBatch(db);
+    for (const task of generateInitialChecklist(selectedCeremonies, weddingDate)) {
+      batch2.set(doc(db, 'weddings', weddingId, 'tasks', generateSecureId(14)), {
+        ...task,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    for (const cer of generateInitialCeremonies(selectedCeremonies, venueName)) {
+      batch2.set(doc(db, 'weddings', weddingId, 'ceremonies', generateSecureId(14)), {
+        ...cer,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    for (const b of generateInitialBudgetItems()) {
+      batch2.set(doc(db, 'weddings', weddingId, 'budgetItems', generateSecureId(14)), {
+        ...b,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    for (const s of generateInitialSchedule(selectedCeremonies, venueName)) {
+      batch2.set(doc(db, 'weddings', weddingId, 'scheduleItems', generateSecureId(14)), {
+        ...s,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    for (const op of generateInitialDayOps()) {
+      batch2.set(doc(db, 'weddings', weddingId, 'dayOps', generateSecureId(14)), {
+        ...op,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    for (const p of generateInitialPostWeddingItems(input.spouseNationality)) {
+      batch2.set(doc(db, 'weddings', weddingId, 'postItems', generateSecureId(14)), {
+        ...p,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    await batch2.commit();
+    return weddingId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, weddingPath);
+  }
+}
+
+export async function loadUserMemberships(userId: string): Promise<UserMembership[]> {
+  const path = `users/${userId}/memberships`;
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(25)));
+    return snap.docs.map((d) => d.data() as UserMembership);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function createInviteCode(
+  weddingId: string,
+  ownerId: string,
+  coupleNames: string,
+  role: 'editor' | 'viewer',
+  label: string
+): Promise<InviteCodeDoc> {
+  const code = generateSecureId(12);
+  const path = `inviteCodes/${code}`;
+  const payload = {
+    weddingId,
+    ownerId,
+    coupleNames: coupleNames.slice(0, FIELD_LIMITS.coupleNames),
+    role,
+    label: label.trim().slice(0, 100) || (role === 'editor' ? 'ผู้ช่วยแก้ไขงาน' : 'ผู้ดูข้อมูล'),
+    active: true,
+    createdAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'inviteCodes', code), payload);
+    return { id: code, ...payload };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function revokeInviteCode(code: string): Promise<void> {
+  const path = `inviteCodes/${code}`;
+  try {
+    await deleteDoc(doc(db, 'inviteCodes', code));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function joinWeddingByCode(
+  user: { uid: string; email: string; displayName: string },
+  rawCode: string
+): Promise<{ weddingId: string; coupleNames: string; role: MemberRole }> {
+  const code = rawCode.trim();
+  if (!/^[a-zA-Z0-9_-]{6,64}$/.test(code)) {
+    throw new Error('รหัสคำเชิญไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง');
+  }
+  const invitePath = `inviteCodes/${code}`;
+  let inviteSnap;
+  try {
+    inviteSnap = await getDoc(doc(db, 'inviteCodes', code));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, invitePath);
+  }
+  if (!inviteSnap.exists()) {
+    throw new Error('ไม่พบรหัสคำเชิญนี้ หรือรหัสถูกยกเลิกแล้ว');
+  }
+  const invite = inviteSnap.data() as Omit<InviteCodeDoc, 'id'>;
+  if (!invite.active) {
+    throw new Error('รหัสคำเชิญนี้ถูกปิดใช้งานแล้ว');
+  }
+
+  const batch = writeBatch(db);
+  const now = serverTimestamp();
+
+  batch.set(doc(db, 'weddings', invite.weddingId, 'members', user.uid), {
+    userId: user.uid,
+    email: (user.email || '').slice(0, 200),
+    displayName: (user.displayName || 'ผู้ช่วยงาน').slice(0, 120),
+    role: invite.role,
+    inviteCode: code,
+    addedBy: invite.ownerId,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  batch.set(doc(db, 'users', user.uid, 'memberships', invite.weddingId), {
+    weddingId: invite.weddingId,
+    role: invite.role,
+    coupleNames: invite.coupleNames,
+    weddingDate: '',
+    joinedAt: now,
+  });
+
+  try {
+    await batch.commit();
+    return { weddingId: invite.weddingId, coupleNames: invite.coupleNames, role: invite.role };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `weddings/${invite.weddingId}/members/${user.uid}`);
+  }
+}
+
+export async function updateWeddingSettings(
+  weddingId: string,
+  userId: string,
+  updates: Partial<
+    Pick<
+      WeddingDoc,
+      | 'coupleNames'
+      | 'weddingDate'
+      | 'weddingDateTBD'
+      | 'venueName'
+      | 'venueAddress'
+      | 'totalBudget'
+      | 'estimatedGuests'
+      | 'spouseNationality'
+      | 'selectedCeremonies'
+    >
+  >
+): Promise<void> {
+  const path = `weddings/${weddingId}`;
+  try {
+    await updateDoc(doc(db, 'weddings', weddingId), {
+      ...updates,
+      updatedAt: serverTimestamp(),
+    });
+    if (updates.coupleNames !== undefined || updates.weddingDate !== undefined) {
+      const memRef = doc(db, 'users', userId, 'memberships', weddingId);
+      const memUpdates: Record<string, unknown> = {};
+      if (updates.coupleNames !== undefined) memUpdates.coupleNames = updates.coupleNames;
+      if (updates.weddingDate !== undefined) memUpdates.weddingDate = updates.weddingDate;
+      await updateDoc(memRef, memUpdates).catch(() => {});
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateMemberRole(
+  weddingId: string,
+  memberUserId: string,
+  role: MemberRole
+): Promise<void> {
+  const path = `weddings/${weddingId}/members/${memberUserId}`;
+  try {
+    await updateDoc(doc(db, 'weddings', weddingId, 'members', memberUserId), {
+      role,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function removeMember(weddingId: string, memberUserId: string): Promise<void> {
+  const path = `weddings/${weddingId}/members/${memberUserId}`;
+  try {
+    await deleteDoc(doc(db, 'weddings', weddingId, 'members', memberUserId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveSubItem<T extends Record<string, unknown>>(
+  weddingId: string,
+  subcollection: string,
+  itemId: string | null,
+  data: T
+): Promise<string> {
+  const id = itemId || generateSecureId(14);
+  const path = `weddings/${weddingId}/${subcollection}/${id}`;
+  try {
+    if (itemId) {
+      await updateDoc(doc(db, 'weddings', weddingId, subcollection, id), {
+        ...data,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(doc(db, 'weddings', weddingId, subcollection, id), {
+        ...data,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, itemId ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteSubItem(
+  weddingId: string,
+  subcollection: string,
+  itemId: string
+): Promise<void> {
+  const path = `weddings/${weddingId}/${subcollection}/${itemId}`;
+  try {
+    await deleteDoc(doc(db, 'weddings', weddingId, subcollection, itemId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function batchAddGuests(
+  weddingId: string,
+  guests: Omit<GuestItem, 'id' | 'createdAt' | 'updatedAt'>[]
+): Promise<void> {
+  const path = `weddings/${weddingId}/guests`;
+  try {
+    const chunkSize = 200;
+    for (let i = 0; i < guests.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      const now = serverTimestamp();
+      for (const g of guests.slice(i, i + chunkSize)) {
+        batch.set(doc(db, 'weddings', weddingId, 'guests', generateSecureId(14)), {
+          ...g,
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+// Public Invitation & Unauthenticated RSVP + Guestbook API
+export async function savePublicInvitation(
+  weddingId: string,
+  data: Omit<PublicInvitationDoc, 'weddingId' | 'updatedAt'>
+): Promise<void> {
+  const path = `publicInvitations/${weddingId}`;
+  const safePayload = {
+    weddingId,
+    theme: data.theme,
+    coupleNames: data.coupleNames.trim().slice(0, FIELD_LIMITS.coupleNames),
+    coupleNamesEn: data.coupleNamesEn.trim().slice(0, FIELD_LIMITS.coupleNames),
+    saveTheDateHeadline: data.saveTheDateHeadline.trim().slice(0, 160),
+    saveTheDateHeadlineEn: data.saveTheDateHeadlineEn.trim().slice(0, 160),
+    weddingDate: data.weddingDateTBD ? '' : data.weddingDate.trim().slice(0, 32),
+    weddingDateTBD: Boolean(data.weddingDateTBD),
+    venueName: data.venueName.trim().slice(0, FIELD_LIMITS.venueName),
+    venueNameEn: data.venueNameEn.trim().slice(0, FIELD_LIMITS.venueName),
+    venueAddress: data.venueAddress.trim().slice(0, FIELD_LIMITS.venueAddress),
+    mapUrl: sanitizeUrl(data.mapUrl),
+    travelInfoTh: data.travelInfoTh.trim().slice(0, 1500),
+    travelInfoEn: data.travelInfoEn.trim().slice(0, 1500),
+    storyTh: data.storyTh.trim().slice(0, 2000),
+    storyEn: data.storyEn.trim().slice(0, 2000),
+    welcomeMessage: data.welcomeMessage.trim().slice(0, FIELD_LIMITS.notes),
+    welcomeMessageEn: data.welcomeMessageEn.trim().slice(0, FIELD_LIMITS.notes),
+    dressCodeTitle: data.dressCodeTitle.trim().slice(0, FIELD_LIMITS.shortText),
+    dressCodeNote: data.dressCodeNote.trim().slice(0, 400),
+    dressCodeNoteEn: data.dressCodeNoteEn.trim().slice(0, 400),
+    dressCodeColors: data.dressCodeColors.slice(0, FIELD_LIMITS.maxColors),
+    coverImageUrl: sanitizeUrl(data.coverImageUrl),
+    galleryUrls: data.galleryUrls.map(sanitizeUrl).filter(Boolean).slice(0, FIELD_LIMITS.maxGallery),
+    schedule: data.schedule.slice(0, FIELD_LIMITS.maxSchedule),
+    rsvpCeremonyOptions: data.rsvpCeremonyOptions
+      .map((s) => s.trim().slice(0, 80))
+      .filter(Boolean)
+      .slice(0, FIELD_LIMITS.maxRsvpOptions),
+    rsvpCustomQuestions: data.rsvpCustomQuestions
+      .map((s) => s.trim().slice(0, 160))
+      .filter(Boolean)
+      .slice(0, 6),
+    rsvpDeadline: data.rsvpDeadline.trim().slice(0, 32),
+    rsvpEnabled: Boolean(data.rsvpEnabled),
+    guestbookEnabled: Boolean(data.guestbookEnabled),
+    giftQrEnabled: Boolean(data.giftQrEnabled),
+    giftQrImageUrl: sanitizeUrl(data.giftQrImageUrl),
+    giftAccountNote: data.giftAccountNote.trim().slice(0, 300),
+    published: Boolean(data.published),
+    updatedAt: serverTimestamp(),
+  };
+  try {
+    await setDoc(doc(db, 'publicInvitations', weddingId), safePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchPublicInvitation(weddingId: string): Promise<PublicInvitationDoc | null> {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(weddingId)) return null;
+  const path = `publicInvitations/${weddingId}`;
+  try {
+    const snap = await getDoc(doc(db, 'publicInvitations', weddingId));
+    if (!snap.exists()) return null;
+    return snap.data() as PublicInvitationDoc;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function fetchPublicGuestbook(weddingId: string): Promise<GuestbookWishDoc[]> {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(weddingId)) return [];
+  const path = `publicInvitations/${weddingId}/guestbook`;
+  try {
+    const snap = await getDocs(query(collection(db, path), limit(100)));
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<GuestbookWishDoc, 'id'>) }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function postPublicGuestbookWish(
+  weddingId: string,
+  authorName: string,
+  message: string
+): Promise<GuestbookWishDoc> {
+  const wishId = generateSecureId(18);
+  const path = `publicInvitations/${weddingId}/guestbook/${wishId}`;
+  const cleanAuthor = authorName.trim().slice(0, 120);
+  const cleanMessage = message.trim().slice(0, 600);
+  try {
+    await setDoc(doc(db, 'publicInvitations', weddingId, 'guestbook', wishId), {
+      weddingId,
+      authorName: cleanAuthor,
+      message: cleanMessage,
+      createdAt: serverTimestamp(),
+    });
+    return { id: wishId, weddingId, authorName: cleanAuthor, message: cleanMessage };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteGuestbookWish(weddingId: string, wishId: string): Promise<void> {
+  const path = `publicInvitations/${weddingId}/guestbook/${wishId}`;
+  try {
+    await deleteDoc(doc(db, 'publicInvitations', weddingId, 'guestbook', wishId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export interface SubmitRsvpInput {
+  familyKey: string;
+  familyName: string;
+  guestName: string;
+  familyMembersText: string;
+  phone: string;
+  attendance: 'attending' | 'declined';
+  companions: number;
+  childrenCount: number;
+  attendingCeremonies: string[];
+  dietaryRestrictions: string;
+  customAnswers: string[];
+  message: string;
+}
+
+export async function submitPublicRsvp(
+  weddingId: string,
+  input: SubmitRsvpInput
+): Promise<{ rsvpId: string; editToken: string }> {
+  const rsvpId = generateSecureId(22);
+  const editToken = generateSecureId(32);
+  const path = `publicInvitations/${weddingId}/rsvps/${rsvpId}`;
+  try {
+    await setDoc(doc(db, 'publicInvitations', weddingId, 'rsvps', rsvpId), {
+      weddingId,
+      editToken,
+      lastEditProof: '',
+      familyKey: input.familyKey.trim().slice(0, 80),
+      familyName: input.familyName.trim().slice(0, 120),
+      guestName: input.guestName.trim().slice(0, 160),
+      familyMembersText: input.familyMembersText.trim().slice(0, 400),
+      phone: input.phone.trim().slice(0, 40),
+      attendance: input.attendance,
+      companions: Math.max(0, Math.min(20, Math.floor(Number(input.companions) || 0))),
+      childrenCount: Math.max(0, Math.min(15, Math.floor(Number(input.childrenCount) || 0))),
+      attendingCeremonies: input.attendingCeremonies.slice(0, FIELD_LIMITS.maxRsvpOptions),
+      dietaryRestrictions: input.dietaryRestrictions.trim().slice(0, 300),
+      customAnswers: input.customAnswers.map((a) => a.trim().slice(0, 240)).slice(0, 6),
+      message: input.message.trim().slice(0, 600),
+      importedToGuests: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return { rsvpId, editToken };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function updatePublicRsvp(
+  weddingId: string,
+  rsvpId: string,
+  currentEditToken: string,
+  input: SubmitRsvpInput
+): Promise<{ editToken: string }> {
+  const nextEditToken = generateSecureId(32);
+  const path = `publicInvitations/${weddingId}/rsvps/${rsvpId}`;
+  try {
+    await updateDoc(doc(db, 'publicInvitations', weddingId, 'rsvps', rsvpId), {
+      editToken: nextEditToken,
+      lastEditProof: currentEditToken,
+      familyName: input.familyName.trim().slice(0, 120),
+      guestName: input.guestName.trim().slice(0, 160),
+      familyMembersText: input.familyMembersText.trim().slice(0, 400),
+      phone: input.phone.trim().slice(0, 40),
+      attendance: input.attendance,
+      companions: Math.max(0, Math.min(20, Math.floor(Number(input.companions) || 0))),
+      childrenCount: Math.max(0, Math.min(15, Math.floor(Number(input.childrenCount) || 0))),
+      attendingCeremonies: input.attendingCeremonies.slice(0, FIELD_LIMITS.maxRsvpOptions),
+      dietaryRestrictions: input.dietaryRestrictions.trim().slice(0, 300),
+      customAnswers: input.customAnswers.map((a) => a.trim().slice(0, 240)).slice(0, 6),
+      message: input.message.trim().slice(0, 600),
+      updatedAt: serverTimestamp(),
+    });
+    return { editToken: nextEditToken };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function markRsvpImported(weddingId: string, rsvpId: string): Promise<void> {
+  const path = `publicInvitations/${weddingId}/rsvps/${rsvpId}`;
+  try {
+    await updateDoc(doc(db, 'publicInvitations', weddingId, 'rsvps', rsvpId), {
+      importedToGuests: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deletePublicRsvp(weddingId: string, rsvpId: string): Promise<void> {
+  const path = `publicInvitations/${weddingId}/rsvps/${rsvpId}`;
+  try {
+    await deleteDoc(doc(db, 'publicInvitations', weddingId, 'rsvps', rsvpId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeWeddingDoc(
+  weddingId: string,
+  onData: (wedding: WeddingDoc | null) => void,
+  onError: (err: unknown) => void
+) {
+  const path = `weddings/${weddingId}`;
+  return onSnapshot(
+    doc(db, 'weddings', weddingId),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      onData({ id: snap.id, ...(snap.data() as Omit<WeddingDoc, 'id'>) });
+    },
+    (err) => {
+      onError(err);
+      try {
+        handleFirestoreError(err, OperationType.GET, path);
+      } catch {
+        // Logged via handleFirestoreError
+      }
+    }
+  );
+}
+
+export function subscribeSubcollection<T extends { id: string }>(
+  path: string,
+  maxDocs: number,
+  onData: (items: T[]) => void,
+  onError: (err: unknown) => void
+) {
+  return onSnapshot(
+    query(collection(db, path), limit(maxDocs)),
+    (snap) => {
+      onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) }) as T));
+    },
+    (err) => {
+      onError(err);
+      try {
+        handleFirestoreError(err, OperationType.LIST, path);
+      } catch {
+        // Logged via handleFirestoreError
+      }
+    }
+  );
+}
+
+export function subscribePublicInvitation(
+  weddingId: string,
+  onData: (inv: PublicInvitationDoc | null) => void,
+  onError: (err: unknown) => void
+) {
+  const path = `publicInvitations/${weddingId}`;
+  return onSnapshot(
+    doc(db, 'publicInvitations', weddingId),
+    (snap) => {
+      onData(snap.exists() ? (snap.data() as PublicInvitationDoc) : null);
+    },
+    (err) => {
+      onError(err);
+      try {
+        handleFirestoreError(err, OperationType.GET, path);
+      } catch {
+        // Logged via handleFirestoreError
+      }
+    }
+  );
+}
+
+export type WorkspaceState = {
+  wedding: WeddingDoc | null;
+  members: WeddingMember[];
+  tasks: TaskItem[];
+  ceremonies: CeremonyItem[];
+  budgetItems: BudgetItem[];
+  guests: GuestItem[];
+  tables: SeatingTable[];
+  vendors: VendorItem[];
+  scheduleItems: ScheduleItem[];
+  dayOps: DayOpItem[];
+  postItems: PostWeddingItem[];
+  invitation: PublicInvitationDoc | null;
+  rsvps: PublicRsvpDoc[];
+  guestbook: GuestbookWishDoc[];
+};

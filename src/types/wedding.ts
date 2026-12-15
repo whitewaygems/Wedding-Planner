@@ -1,0 +1,420 @@
+export type MemberRole = 'owner' | 'editor' | 'viewer';
+
+export type SpouseNationality = 'thai-thai' | 'thai-foreign' | 'foreign-foreign';
+
+export type TaskPhase =
+  | '12+'
+  | '6-12'
+  | '3-6'
+  | '2-3'
+  | '1m'
+  | '2w'
+  | '1w'
+  | 'wedding-day'
+  | 'post-wedding';
+
+export type TaskStatus = 'todo' | 'in_progress' | 'done';
+export type TaskPriority = 'low' | 'medium' | 'high';
+
+export type BudgetCategory =
+  | 'สถานที่'
+  | 'อาหาร'
+  | 'ชุด'
+  | 'แต่งหน้าทำผม'
+  | 'ช่างภาพ'
+  | 'ตกแต่ง'
+  | 'การ์ด'
+  | 'ของชำร่วย'
+  | 'ดนตรี/พิธีกร'
+  | 'แหวน'
+  | 'สินสอด'
+  | 'ของในพิธี'
+  | 'เดินทาง'
+  | 'ที่พัก'
+  | 'ฮันนีมูน'
+  | 'เงินสำรอง';
+
+export type GuestTier = 'primary' | 'waitlist';
+export type InvitationStatus = 'not_sent' | 'sent' | 'delivered';
+export type RsvpStatus = 'pending' | 'attending' | 'declined';
+export type VendorBookingStatus = 'researching' | 'contacted' | 'quoted' | 'booked' | 'declined';
+export type DayOpKind = 'crew' | 'emergency' | 'packing' | 'backup';
+export type PostWeddingKind = 'registration' | 'rental' | 'settlement' | 'thankyou' | 'media';
+export type InvitationTheme = 'rose-cream' | 'sage-linen' | 'champagne-ivory' | 'warm-earth';
+
+export type NavSection =
+  | 'dashboard'
+  | 'checklist'
+  | 'ceremonies'
+  | 'budget'
+  | 'guests'
+  | 'invitation'
+  | 'vendors'
+  | 'wedding-day'
+  | 'registration'
+  | 'post-wedding'
+  | 'team'
+  | 'settings';
+
+export interface UserMembership {
+  weddingId: string;
+  role: MemberRole;
+  coupleNames: string;
+  weddingDate: string;
+  joinedAt?: unknown;
+}
+
+export interface WeddingDoc {
+  id: string;
+  coupleNames: string;
+  weddingDate: string; // YYYY-MM-DD or ''
+  weddingDateTBD: boolean;
+  venueName: string;
+  venueAddress: string;
+  totalBudget: number;
+  estimatedGuests: number;
+  spouseNationality: SpouseNationality;
+  selectedCeremonies: string[];
+  ownerId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface WeddingMember {
+  id: string;
+  userId: string;
+  email: string;
+  displayName: string;
+  role: MemberRole;
+  inviteCode?: string;
+  addedBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface InviteCodeDoc {
+  id: string;
+  weddingId: string;
+  ownerId: string;
+  coupleNames: string;
+  role: 'editor' | 'viewer';
+  label: string;
+  active: boolean;
+  createdAt?: unknown;
+}
+
+export interface TaskItem {
+  id: string;
+  title: string;
+  phase: TaskPhase;
+  dueDate: string;
+  assignee: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CeremonyStep {
+  id: string;
+  title: string;
+  done: boolean;
+}
+
+export interface CeremonyPrepItem {
+  id: string;
+  name: string;
+  responsible: string;
+  done: boolean;
+}
+
+export interface CeremonyParticipant {
+  id: string;
+  role: string;
+  name: string;
+}
+
+export interface SinsodItem {
+  id: string;
+  name: string;
+  amountOrDetail: string;
+  prepared: boolean;
+}
+
+export interface ElderGiftEntry {
+  id: string;
+  elderName: string;
+  giftItem: string;
+  offeringItem: string;
+  prepared: boolean;
+}
+
+export interface CeremonyItem {
+  id: string;
+  type: string;
+  title: string;
+  enabled: boolean;
+  timeStart: string;
+  timeEnd: string;
+  location: string;
+  gateEnvelopeCount: number;
+  steps: CeremonyStep[];
+  itemsToPrepare: CeremonyPrepItem[];
+  participants: CeremonyParticipant[];
+  sinsodItems: SinsodItem[];
+  elderGifts: ElderGiftEntry[];
+  notes: string;
+  order: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PaymentInstallment {
+  id: string;
+  label: string;
+  amount: number;
+  dueDate: string;
+  paid: boolean;
+  payer: string;
+}
+
+export interface BudgetItem {
+  id: string;
+  category: BudgetCategory;
+  title: string;
+  estimatedAmount: number;
+  actualAmount: number;
+  paidAmount: number;
+  payer: string;
+  dueDate: string;
+  vendorName: string;
+  notes: string;
+  installments: PaymentInstallment[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface GuestItem {
+  id: string;
+  name: string;
+  nickname: string;
+  familyName: string;
+  group: string;
+  side: string;
+  tier: GuestTier;
+  phone: string;
+  mailingAddress: string;
+  companions: number;
+  childrenCount: number;
+  dietaryRestrictions: string;
+  invitationStatus: InvitationStatus;
+  rsvpStatus: RsvpStatus;
+  attendingCeremonies: string[];
+  tableId: string;
+  envelopeAmount: number;
+  giftDescription: string;
+  thankYouSent: boolean;
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SeatingTable {
+  id: string;
+  name: string;
+  capacity: number;
+  zone: string;
+  order: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface VendorQuestion {
+  id: string;
+  question: string;
+  answer: string;
+  asked: boolean;
+}
+
+export interface VendorItem {
+  id: string;
+  category: BudgetCategory;
+  name: string;
+  contactName: string;
+  phone: string;
+  lineId: string;
+  quoteAmount: number;
+  depositAmount: number;
+  bookingStatus: VendorBookingStatus;
+  contractUrl: string;
+  cancellationPolicy: string;
+  packageDetails: string;
+  pros: string;
+  cons: string;
+  questions: VendorQuestion[];
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ScheduleItem {
+  id: string;
+  timeStart: string;
+  timeEnd: string;
+  title: string;
+  location: string;
+  owner: string;
+  notes: string;
+  order: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface DayOpItem {
+  id: string;
+  kind: DayOpKind;
+  title: string;
+  detail: string;
+  phone: string;
+  checked: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PostWeddingItem {
+  id: string;
+  kind: PostWeddingKind;
+  title: string;
+  dueDate: string;
+  assignee: string;
+  done: boolean;
+  notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PublicScheduleEntry {
+  time: string;
+  title: string;
+  titleEn: string;
+  note: string;
+}
+
+export interface PublicInvitationDoc {
+  weddingId: string;
+  theme: InvitationTheme;
+  coupleNames: string;
+  coupleNamesEn: string;
+  saveTheDateHeadline: string;
+  saveTheDateHeadlineEn: string;
+  weddingDate: string;
+  weddingDateTBD: boolean;
+  venueName: string;
+  venueNameEn: string;
+  venueAddress: string;
+  mapUrl: string;
+  travelInfoTh: string;
+  travelInfoEn: string;
+  storyTh: string;
+  storyEn: string;
+  welcomeMessage: string;
+  welcomeMessageEn: string;
+  dressCodeTitle: string;
+  dressCodeNote: string;
+  dressCodeNoteEn: string;
+  dressCodeColors: string[];
+  coverImageUrl: string;
+  galleryUrls: string[];
+  schedule: PublicScheduleEntry[];
+  rsvpCeremonyOptions: string[];
+  rsvpCustomQuestions: string[];
+  rsvpDeadline: string;
+  rsvpEnabled: boolean;
+  guestbookEnabled: boolean;
+  giftQrEnabled: boolean;
+  giftQrImageUrl: string;
+  giftAccountNote: string;
+  published: boolean;
+  updatedAt?: unknown;
+}
+
+export interface PublicRsvpDoc {
+  id: string;
+  weddingId: string;
+  editToken: string;
+  lastEditProof: string;
+  familyKey: string;
+  familyName: string;
+  guestName: string;
+  familyMembersText: string;
+  phone: string;
+  attendance: 'attending' | 'declined';
+  companions: number;
+  childrenCount: number;
+  attendingCeremonies: string[];
+  dietaryRestrictions: string;
+  customAnswers: string[];
+  message: string;
+  importedToGuests: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface GuestbookWishDoc {
+  id: string;
+  weddingId: string;
+  authorName: string;
+  message: string;
+  createdAt?: unknown;
+}
+
+export const FIELD_LIMITS = {
+  coupleNames: 160,
+  venueName: 200,
+  venueAddress: 400,
+  title: 240,
+  shortText: 120,
+  phone: 40,
+  notes: 1500,
+  longNotes: 2000,
+  url: 600,
+  maxColors: 6,
+  maxGallery: 12,
+  maxSchedule: 20,
+  maxCeremonyList: 30,
+  maxInstallments: 20,
+  maxQuestions: 30,
+  maxRsvpOptions: 12,
+} as const;
+
+export const BUDGET_CATEGORIES: BudgetCategory[] = [
+  'สถานที่',
+  'อาหาร',
+  'ชุด',
+  'แต่งหน้าทำผม',
+  'ช่างภาพ',
+  'ตกแต่ง',
+  'การ์ด',
+  'ของชำร่วย',
+  'ดนตรี/พิธีกร',
+  'แหวน',
+  'สินสอด',
+  'ของในพิธี',
+  'เดินทาง',
+  'ที่พัก',
+  'ฮันนีมูน',
+  'เงินสำรอง',
+];
+
+export const TASK_PHASES: { id: TaskPhase; label: string; monthsBefore: number }[] = [
+  { id: '12+', label: '12+ เดือน', monthsBefore: 13 },
+  { id: '6-12', label: '6–12 เดือน', monthsBefore: 9 },
+  { id: '3-6', label: '3–6 เดือน', monthsBefore: 4.5 },
+  { id: '2-3', label: '2–3 เดือน', monthsBefore: 2.5 },
+  { id: '1m', label: '1 เดือน', monthsBefore: 1 },
+  { id: '2w', label: '2 สัปดาห์', monthsBefore: 0.5 },
+  { id: '1w', label: '1 สัปดาห์', monthsBefore: 0.25 },
+  { id: 'wedding-day', label: 'วันงาน', monthsBefore: 0 },
+  { id: 'post-wedding', label: 'หลังงาน', monthsBefore: -0.5 },
+];

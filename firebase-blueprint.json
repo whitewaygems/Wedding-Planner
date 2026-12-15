@@ -1,0 +1,392 @@
+{
+  "entities": {
+    "UserMembership": {
+      "title": "UserMembership",
+      "description": "Maps an authenticated user to a wedding workspace they belong to.",
+      "type": "object",
+      "properties": {
+        "weddingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["owner", "editor", "viewer"] },
+        "coupleNames": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "weddingDate": { "type": "string", "maxLength": 32 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["weddingId", "role", "coupleNames", "joinedAt"]
+    },
+    "Wedding": {
+      "title": "Wedding",
+      "description": "Core wedding project settings and metadata accessible only to members.",
+      "type": "object",
+      "properties": {
+        "coupleNames": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "weddingDate": { "type": "string", "maxLength": 32 },
+        "weddingDateTBD": { "type": "boolean" },
+        "venueName": { "type": "string", "maxLength": 200 },
+        "venueAddress": { "type": "string", "maxLength": 400 },
+        "totalBudget": { "type": "number" },
+        "estimatedGuests": { "type": "number" },
+        "spouseNationality": { "type": "string", "enum": ["thai-thai", "thai-foreign", "foreign-foreign"] },
+        "selectedCeremonies": { "type": "array" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["coupleNames", "weddingDateTBD", "totalBudget", "estimatedGuests", "spouseNationality", "selectedCeremonies", "ownerId", "createdAt", "updatedAt"]
+    },
+    "WeddingMember": {
+      "title": "WeddingMember",
+      "description": "RBAC member document under a wedding workspace.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "editor", "viewer"] },
+        "inviteCode": { "type": "string", "maxLength": 64 },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "role", "addedBy", "createdAt", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Shareable code allowing a signed-in user to join a wedding with an assigned role.",
+      "type": "object",
+      "properties": {
+        "weddingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "coupleNames": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["editor", "viewer"] },
+        "label": { "type": "string", "maxLength": 100 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["weddingId", "ownerId", "coupleNames", "role", "active", "createdAt"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "Wedding preparation checklist item grouped by 9 timeline phases.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "phase": { "type": "string", "enum": ["12+", "6-12", "3-6", "2-3", "1m", "2w", "1w", "wedding-day", "post-wedding"] },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "assignee": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["todo", "in_progress", "done"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "phase", "status", "priority", "createdAt", "updatedAt"]
+    },
+    "Ceremony": {
+      "title": "Ceremony",
+      "description": "Wedding ceremony with toggle, ordering, steps, prep items, gate envelopes, sinsod, and elder gifts.",
+      "type": "object",
+      "properties": {
+        "type": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "enabled": { "type": "boolean" },
+        "timeStart": { "type": "string", "maxLength": 16 },
+        "timeEnd": { "type": "string", "maxLength": 16 },
+        "location": { "type": "string", "maxLength": 200 },
+        "gateEnvelopeCount": { "type": "number" },
+        "steps": { "type": "array" },
+        "itemsToPrepare": { "type": "array" },
+        "participants": { "type": "array" },
+        "sinsodItems": { "type": "array" },
+        "elderGifts": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "title", "enabled", "gateEnvelopeCount", "steps", "itemsToPrepare", "participants", "sinsodItems", "elderGifts", "order", "createdAt", "updatedAt"]
+    },
+    "BudgetItem": {
+      "title": "BudgetItem",
+      "description": "Wedding budget item with estimated, actual, paid amounts and payment installments.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "estimatedAmount": { "type": "number" },
+        "actualAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "payer": { "type": "string", "maxLength": 120 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "vendorName": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "installments": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "title", "estimatedAmount", "actualAmount", "paidAmount", "installments", "createdAt", "updatedAt"]
+    },
+    "Guest": {
+      "title": "Guest",
+      "description": "Private wedding guest record including family, tier, children, address, seating, and envelope gift tracking.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "nickname": { "type": "string", "maxLength": 80 },
+        "familyName": { "type": "string", "maxLength": 120 },
+        "group": { "type": "string", "maxLength": 80 },
+        "side": { "type": "string", "maxLength": 80 },
+        "tier": { "type": "string", "enum": ["primary", "waitlist"] },
+        "phone": { "type": "string", "maxLength": 40 },
+        "mailingAddress": { "type": "string", "maxLength": 300 },
+        "companions": { "type": "number" },
+        "childrenCount": { "type": "number" },
+        "dietaryRestrictions": { "type": "string", "maxLength": 300 },
+        "invitationStatus": { "type": "string", "enum": ["not_sent", "sent", "delivered"] },
+        "rsvpStatus": { "type": "string", "enum": ["pending", "attending", "declined"] },
+        "attendingCeremonies": { "type": "array" },
+        "tableId": { "type": "string", "maxLength": 128 },
+        "envelopeAmount": { "type": "number" },
+        "giftDescription": { "type": "string", "maxLength": 300 },
+        "thankYouSent": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "group", "tier", "companions", "childrenCount", "invitationStatus", "rsvpStatus", "attendingCeremonies", "envelopeAmount", "thankYouSent", "createdAt", "updatedAt"]
+    },
+    "SeatingTable": {
+      "title": "SeatingTable",
+      "description": "Reception seating table for drag-and-drop and auto guest assignment.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "capacity": { "type": "number" },
+        "zone": { "type": "string", "maxLength": 80 },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "capacity", "order", "createdAt", "updatedAt"]
+    },
+    "Vendor": {
+      "title": "Vendor",
+      "description": "Wedding vendor contact, quote, contract link, cancellation policy, comparison notes, and questions.",
+      "type": "object",
+      "properties": {
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "lineId": { "type": "string", "maxLength": 80 },
+        "quoteAmount": { "type": "number" },
+        "depositAmount": { "type": "number" },
+        "bookingStatus": { "type": "string", "enum": ["researching", "contacted", "quoted", "booked", "declined"] },
+        "contractUrl": { "type": "string", "maxLength": 600 },
+        "cancellationPolicy": { "type": "string", "maxLength": 600 },
+        "packageDetails": { "type": "string", "maxLength": 1500 },
+        "pros": { "type": "string", "maxLength": 600 },
+        "cons": { "type": "string", "maxLength": 600 },
+        "questions": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["category", "name", "quoteAmount", "depositAmount", "bookingStatus", "questions", "createdAt", "updatedAt"]
+    },
+    "ScheduleItem": {
+      "title": "ScheduleItem",
+      "description": "Minute-by-minute wedding day run-of-show cue.",
+      "type": "object",
+      "properties": {
+        "timeStart": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "timeEnd": { "type": "string", "maxLength": 16 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "location": { "type": "string", "maxLength": 160 },
+        "owner": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["timeStart", "title", "order", "createdAt", "updatedAt"]
+    },
+    "DayOpItem": {
+      "title": "DayOpItem",
+      "description": "Wedding day operations item: crew role, emergency contact, packing item, or backup plan.",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["crew", "emergency", "packing", "backup"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "detail": { "type": "string", "maxLength": 1000 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "checked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "title", "checked", "createdAt", "updatedAt"]
+    },
+    "PostWeddingItem": {
+      "title": "PostWeddingItem",
+      "description": "Registration and post-wedding checklist item (registration, rental, settlement, thankyou, media).",
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["registration", "rental", "settlement", "thankyou", "media"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "dueDate": { "type": "string", "maxLength": 32 },
+        "assignee": { "type": "string", "maxLength": 120 },
+        "done": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["kind", "title", "done", "createdAt", "updatedAt"]
+    },
+    "PublicInvitation": {
+      "title": "PublicInvitation",
+      "description": "Strictly isolated public wedding invitation data supporting TH/EN text, themes, gift QR toggle, and custom RSVP questions.",
+      "type": "object",
+      "properties": {
+        "weddingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "theme": { "type": "string", "enum": ["rose-cream", "sage-linen", "champagne-ivory", "warm-earth"] },
+        "coupleNames": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "coupleNamesEn": { "type": "string", "maxLength": 160 },
+        "saveTheDateHeadline": { "type": "string", "maxLength": 160 },
+        "saveTheDateHeadlineEn": { "type": "string", "maxLength": 160 },
+        "weddingDate": { "type": "string", "maxLength": 32 },
+        "weddingDateTBD": { "type": "boolean" },
+        "venueName": { "type": "string", "maxLength": 200 },
+        "venueNameEn": { "type": "string", "maxLength": 200 },
+        "venueAddress": { "type": "string", "maxLength": 400 },
+        "mapUrl": { "type": "string", "maxLength": 600 },
+        "travelInfoTh": { "type": "string", "maxLength": 1500 },
+        "travelInfoEn": { "type": "string", "maxLength": 1500 },
+        "storyTh": { "type": "string", "maxLength": 2000 },
+        "storyEn": { "type": "string", "maxLength": 2000 },
+        "welcomeMessage": { "type": "string", "maxLength": 1500 },
+        "welcomeMessageEn": { "type": "string", "maxLength": 1500 },
+        "dressCodeTitle": { "type": "string", "maxLength": 120 },
+        "dressCodeNote": { "type": "string", "maxLength": 400 },
+        "dressCodeNoteEn": { "type": "string", "maxLength": 400 },
+        "dressCodeColors": { "type": "array" },
+        "coverImageUrl": { "type": "string", "maxLength": 600 },
+        "galleryUrls": { "type": "array" },
+        "schedule": { "type": "array" },
+        "rsvpCeremonyOptions": { "type": "array" },
+        "rsvpCustomQuestions": { "type": "array" },
+        "rsvpDeadline": { "type": "string", "maxLength": 32 },
+        "rsvpEnabled": { "type": "boolean" },
+        "guestbookEnabled": { "type": "boolean" },
+        "giftQrEnabled": { "type": "boolean" },
+        "giftQrImageUrl": { "type": "string", "maxLength": 600 },
+        "giftAccountNote": { "type": "string", "maxLength": 300 },
+        "published": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["weddingId", "theme", "coupleNames", "weddingDateTBD", "dressCodeColors", "galleryUrls", "schedule", "rsvpCeremonyOptions", "rsvpCustomQuestions", "rsvpEnabled", "guestbookEnabled", "giftQrEnabled", "published", "updatedAt"]
+    },
+    "PublicRsvp": {
+      "title": "PublicRsvp",
+      "description": "Family-capable guest RSVP submission editable only by the submitting family via rotated editToken or wedding members.",
+      "type": "object",
+      "properties": {
+        "weddingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "editToken": { "type": "string", "minLength": 24, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastEditProof": { "type": "string", "maxLength": 128 },
+        "familyKey": { "type": "string", "maxLength": 80 },
+        "familyName": { "type": "string", "maxLength": 120 },
+        "guestName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "familyMembersText": { "type": "string", "maxLength": 400 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "attendance": { "type": "string", "enum": ["attending", "declined"] },
+        "companions": { "type": "number" },
+        "childrenCount": { "type": "number" },
+        "attendingCeremonies": { "type": "array" },
+        "dietaryRestrictions": { "type": "string", "maxLength": 300 },
+        "customAnswers": { "type": "array" },
+        "message": { "type": "string", "maxLength": 600 },
+        "importedToGuests": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["weddingId", "editToken", "lastEditProof", "guestName", "attendance", "companions", "childrenCount", "attendingCeremonies", "customAnswers", "importedToGuests", "createdAt", "updatedAt"]
+    },
+    "GuestbookWish": {
+      "title": "GuestbookWish",
+      "description": "Public wedding blessing message posted on the online invitation guestbook.",
+      "type": "object",
+      "properties": {
+        "weddingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["weddingId", "authorName", "message", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/memberships/{weddingId}": {
+      "schema": { "$ref": "#/entities/UserMembership" },
+      "description": "List of wedding workspaces each user has access to."
+    },
+    "/inviteCodes/{inviteCode}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Lookup collection for joining a wedding workspace by invite code."
+    },
+    "/weddings/{weddingId}": {
+      "schema": { "$ref": "#/entities/Wedding" },
+      "description": "Core wedding workspace document."
+    },
+    "/weddings/{weddingId}/members/{userId}": {
+      "schema": { "$ref": "#/entities/WeddingMember" },
+      "description": "RBAC member list for a wedding workspace (Master Gate)."
+    },
+    "/weddings/{weddingId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/Task" },
+      "description": "Checklist tasks for the wedding."
+    },
+    "/weddings/{weddingId}/ceremonies/{ceremonyId}": {
+      "schema": { "$ref": "#/entities/Ceremony" },
+      "description": "Wedding ceremonies, steps, items, gate envelopes, participants, sinsod, and elder gifts."
+    },
+    "/weddings/{weddingId}/budgetItems/{itemId}": {
+      "schema": { "$ref": "#/entities/BudgetItem" },
+      "description": "Budget line items and payment installments."
+    },
+    "/weddings/{weddingId}/guests/{guestId}": {
+      "schema": { "$ref": "#/entities/Guest" },
+      "description": "Guest list, family grouping, tier, children, address, seating, and envelopes."
+    },
+    "/weddings/{weddingId}/tables/{tableId}": {
+      "schema": { "$ref": "#/entities/SeatingTable" },
+      "description": "Reception seating tables."
+    },
+    "/weddings/{weddingId}/vendors/{vendorId}": {
+      "schema": { "$ref": "#/entities/Vendor" },
+      "description": "Vendor directory, quotes, contracts, cancellation policies, comparison notes, and questions."
+    },
+    "/weddings/{weddingId}/scheduleItems/{itemId}": {
+      "schema": { "$ref": "#/entities/ScheduleItem" },
+      "description": "Minute-by-minute wedding day schedule."
+    },
+    "/weddings/{weddingId}/dayOps/{docId}": {
+      "schema": { "$ref": "#/entities/DayOpItem" },
+      "description": "Wedding day crew, emergency contacts, packing list, and backup plans."
+    },
+    "/weddings/{weddingId}/postItems/{itemId}": {
+      "schema": { "$ref": "#/entities/PostWeddingItem" },
+      "description": "Registration and post-wedding checklist items."
+    },
+    "/publicInvitations/{weddingId}": {
+      "schema": { "$ref": "#/entities/PublicInvitation" },
+      "description": "Publicly readable online invitation page data."
+    },
+    "/publicInvitations/{weddingId}/rsvps/{rsvpId}": {
+      "schema": { "$ref": "#/entities/PublicRsvp" },
+      "description": "Unauthenticated family RSVP submissions protected by rotated editToken."
+    },
+    "/publicInvitations/{weddingId}/guestbook/{wishId}": {
+      "schema": { "$ref": "#/entities/GuestbookWish" },
+      "description": "Public guestbook wishes displayed on the online invitation."
+    }
+  }
+}

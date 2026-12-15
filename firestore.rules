@@ -1,0 +1,827 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function memberPath(weddingId) {
+      return /databases/$(database)/documents/weddings/$(weddingId)/members/$(request.auth.uid);
+    }
+    function isWeddingMember(weddingId) {
+      return isVerifiedUser() && exists(memberPath(weddingId));
+    }
+    function canEditWedding(weddingId) {
+      return isWeddingMember(weddingId) && get(memberPath(weddingId)).data.role in ['owner', 'editor'];
+    }
+    function isWeddingOwner(weddingId) {
+      return isWeddingMember(weddingId) && get(memberPath(weddingId)).data.role == 'owner';
+    }
+    function isStringBounded(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+    function isNonNegNumber(val, maxVal) {
+      return (val is int || val is float) && val >= 0 && val <= maxVal;
+    }
+    function isBoundedList(val, maxLen) {
+      return val is list && val.size() <= maxLen;
+    }
+
+    // 3. Entity Validation Blueprints (Synchronized with firebase-blueprint.json)
+    function isValidUserMembership(data) {
+      return data.keys().hasAll(['weddingId', 'role', 'coupleNames', 'weddingDate', 'joinedAt'])
+        && data.keys().hasOnly(['weddingId', 'role', 'coupleNames', 'weddingDate', 'joinedAt'])
+        && isValidId(data.weddingId)
+        && data.role in ['owner', 'editor', 'viewer']
+        && isStringBounded(data.coupleNames, 1, 160)
+        && isStringBounded(data.weddingDate, 0, 32)
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidWedding(data) {
+      return data.keys().hasAll([
+          'coupleNames', 'weddingDate', 'weddingDateTBD', 'venueName', 'venueAddress',
+          'totalBudget', 'estimatedGuests', 'spouseNationality', 'selectedCeremonies',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'coupleNames', 'weddingDate', 'weddingDateTBD', 'venueName', 'venueAddress',
+          'totalBudget', 'estimatedGuests', 'spouseNationality', 'selectedCeremonies',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.coupleNames, 1, 160)
+        && isStringBounded(data.weddingDate, 0, 32)
+        && data.weddingDateTBD is bool
+        && isStringBounded(data.venueName, 0, 200)
+        && isStringBounded(data.venueAddress, 0, 400)
+        && isNonNegNumber(data.totalBudget, 1000000000)
+        && isNonNegNumber(data.estimatedGuests, 50000)
+        && data.spouseNationality in ['thai-thai', 'thai-foreign', 'foreign-foreign']
+        && isBoundedList(data.selectedCeremonies, 20)
+        && (data.selectedCeremonies.size() == 0 || data.selectedCeremonies[0] is string)
+        && isValidId(data.ownerId)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWeddingMember(data) {
+      return data.keys().hasAll(['userId', 'email', 'displayName', 'role', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'email', 'displayName', 'role', 'inviteCode', 'addedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && isStringBounded(data.email, 0, 200)
+        && isStringBounded(data.displayName, 1, 120)
+        && data.role in ['owner', 'editor', 'viewer']
+        && (!('inviteCode' in data) || isStringBounded(data.inviteCode, 0, 64))
+        && isValidId(data.addedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInviteCode(data) {
+      return data.keys().hasAll(['weddingId', 'ownerId', 'coupleNames', 'role', 'label', 'active', 'createdAt'])
+        && data.keys().hasOnly(['weddingId', 'ownerId', 'coupleNames', 'role', 'label', 'active', 'createdAt'])
+        && isValidId(data.weddingId)
+        && isValidId(data.ownerId)
+        && isStringBounded(data.coupleNames, 1, 160)
+        && data.role in ['editor', 'viewer']
+        && isStringBounded(data.label, 0, 100)
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll(['title', 'phase', 'dueDate', 'assignee', 'status', 'priority', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'phase', 'dueDate', 'assignee', 'status', 'priority', 'notes', 'createdAt', 'updatedAt'])
+        && isStringBounded(data.title, 1, 240)
+        && data.phase in ['12+', '6-12', '3-6', '2-3', '1m', '2w', '1w', 'wedding-day', 'post-wedding']
+        && isStringBounded(data.dueDate, 0, 32)
+        && isStringBounded(data.assignee, 0, 120)
+        && data.status in ['todo', 'in_progress', 'done']
+        && data.priority in ['low', 'medium', 'high']
+        && isStringBounded(data.notes, 0, 1500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCeremony(data) {
+      return data.keys().hasAll([
+          'type', 'title', 'enabled', 'timeStart', 'timeEnd', 'location', 'gateEnvelopeCount',
+          'steps', 'itemsToPrepare', 'participants', 'sinsodItems', 'elderGifts', 'notes', 'order', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'type', 'title', 'enabled', 'timeStart', 'timeEnd', 'location', 'gateEnvelopeCount',
+          'steps', 'itemsToPrepare', 'participants', 'sinsodItems', 'elderGifts', 'notes', 'order', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.type, 1, 80)
+        && isStringBounded(data.title, 1, 160)
+        && data.enabled is bool
+        && isStringBounded(data.timeStart, 0, 16)
+        && isStringBounded(data.timeEnd, 0, 16)
+        && isStringBounded(data.location, 0, 200)
+        && isNonNegNumber(data.gateEnvelopeCount, 200)
+        && isBoundedList(data.steps, 30)
+        && (data.steps.size() == 0 || data.steps[0] is map)
+        && isBoundedList(data.itemsToPrepare, 30)
+        && (data.itemsToPrepare.size() == 0 || data.itemsToPrepare[0] is map)
+        && isBoundedList(data.participants, 30)
+        && (data.participants.size() == 0 || data.participants[0] is map)
+        && isBoundedList(data.sinsodItems, 30)
+        && (data.sinsodItems.size() == 0 || data.sinsodItems[0] is map)
+        && isBoundedList(data.elderGifts, 30)
+        && (data.elderGifts.size() == 0 || data.elderGifts[0] is map)
+        && isStringBounded(data.notes, 0, 2000)
+        && isNonNegNumber(data.order, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBudgetItem(data) {
+      return data.keys().hasAll([
+          'category', 'title', 'estimatedAmount', 'actualAmount', 'paidAmount',
+          'payer', 'dueDate', 'vendorName', 'notes', 'installments', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'category', 'title', 'estimatedAmount', 'actualAmount', 'paidAmount',
+          'payer', 'dueDate', 'vendorName', 'notes', 'installments', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.category, 1, 60)
+        && isStringBounded(data.title, 1, 200)
+        && isNonNegNumber(data.estimatedAmount, 1000000000)
+        && isNonNegNumber(data.actualAmount, 1000000000)
+        && isNonNegNumber(data.paidAmount, 1000000000)
+        && isStringBounded(data.payer, 0, 120)
+        && isStringBounded(data.dueDate, 0, 32)
+        && isStringBounded(data.vendorName, 0, 160)
+        && isStringBounded(data.notes, 0, 1000)
+        && isBoundedList(data.installments, 20)
+        && (data.installments.size() == 0 || data.installments[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuest(data) {
+      return data.keys().hasAll([
+          'name', 'nickname', 'familyName', 'group', 'side', 'tier', 'phone', 'mailingAddress',
+          'companions', 'childrenCount', 'dietaryRestrictions', 'invitationStatus', 'rsvpStatus',
+          'attendingCeremonies', 'tableId', 'envelopeAmount', 'giftDescription', 'thankYouSent',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'nickname', 'familyName', 'group', 'side', 'tier', 'phone', 'mailingAddress',
+          'companions', 'childrenCount', 'dietaryRestrictions', 'invitationStatus', 'rsvpStatus',
+          'attendingCeremonies', 'tableId', 'envelopeAmount', 'giftDescription', 'thankYouSent',
+          'notes', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.name, 1, 160)
+        && isStringBounded(data.nickname, 0, 80)
+        && isStringBounded(data.familyName, 0, 120)
+        && isStringBounded(data.group, 1, 80)
+        && isStringBounded(data.side, 0, 80)
+        && data.tier in ['primary', 'waitlist']
+        && isStringBounded(data.phone, 0, 40)
+        && isStringBounded(data.mailingAddress, 0, 300)
+        && isNonNegNumber(data.companions, 20)
+        && isNonNegNumber(data.childrenCount, 15)
+        && isStringBounded(data.dietaryRestrictions, 0, 300)
+        && data.invitationStatus in ['not_sent', 'sent', 'delivered']
+        && data.rsvpStatus in ['pending', 'attending', 'declined']
+        && isBoundedList(data.attendingCeremonies, 12)
+        && (data.attendingCeremonies.size() == 0 || data.attendingCeremonies[0] is string)
+        && isStringBounded(data.tableId, 0, 128)
+        && isNonNegNumber(data.envelopeAmount, 100000000)
+        && isStringBounded(data.giftDescription, 0, 300)
+        && data.thankYouSent is bool
+        && isStringBounded(data.notes, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeatingTable(data) {
+      return data.keys().hasAll(['name', 'capacity', 'zone', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'capacity', 'zone', 'order', 'createdAt', 'updatedAt'])
+        && isStringBounded(data.name, 1, 100)
+        && isNonNegNumber(data.capacity, 50)
+        && isStringBounded(data.zone, 0, 80)
+        && isNonNegNumber(data.order, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVendor(data) {
+      return data.keys().hasAll([
+          'category', 'name', 'contactName', 'phone', 'lineId', 'quoteAmount', 'depositAmount',
+          'bookingStatus', 'contractUrl', 'cancellationPolicy', 'packageDetails', 'pros', 'cons',
+          'questions', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'category', 'name', 'contactName', 'phone', 'lineId', 'quoteAmount', 'depositAmount',
+          'bookingStatus', 'contractUrl', 'cancellationPolicy', 'packageDetails', 'pros', 'cons',
+          'questions', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.category, 1, 60)
+        && isStringBounded(data.name, 1, 160)
+        && isStringBounded(data.contactName, 0, 120)
+        && isStringBounded(data.phone, 0, 40)
+        && isStringBounded(data.lineId, 0, 80)
+        && isNonNegNumber(data.quoteAmount, 1000000000)
+        && isNonNegNumber(data.depositAmount, 1000000000)
+        && data.bookingStatus in ['researching', 'contacted', 'quoted', 'booked', 'declined']
+        && isStringBounded(data.contractUrl, 0, 600)
+        && isStringBounded(data.cancellationPolicy, 0, 600)
+        && isStringBounded(data.packageDetails, 0, 1500)
+        && isStringBounded(data.pros, 0, 600)
+        && isStringBounded(data.cons, 0, 600)
+        && isBoundedList(data.questions, 30)
+        && (data.questions.size() == 0 || data.questions[0] is map)
+        && isStringBounded(data.notes, 0, 1500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScheduleItem(data) {
+      return data.keys().hasAll(['timeStart', 'timeEnd', 'title', 'location', 'owner', 'notes', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['timeStart', 'timeEnd', 'title', 'location', 'owner', 'notes', 'order', 'createdAt', 'updatedAt'])
+        && isStringBounded(data.timeStart, 1, 16)
+        && isStringBounded(data.timeEnd, 0, 16)
+        && isStringBounded(data.title, 1, 200)
+        && isStringBounded(data.location, 0, 160)
+        && isStringBounded(data.owner, 0, 120)
+        && isStringBounded(data.notes, 0, 1000)
+        && isNonNegNumber(data.order, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDayOp(data) {
+      return data.keys().hasAll(['kind', 'title', 'detail', 'phone', 'checked', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['kind', 'title', 'detail', 'phone', 'checked', 'createdAt', 'updatedAt'])
+        && data.kind in ['crew', 'emergency', 'packing', 'backup']
+        && isStringBounded(data.title, 1, 200)
+        && isStringBounded(data.detail, 0, 1000)
+        && isStringBounded(data.phone, 0, 40)
+        && data.checked is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPostItem(data) {
+      return data.keys().hasAll(['kind', 'title', 'dueDate', 'assignee', 'done', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['kind', 'title', 'dueDate', 'assignee', 'done', 'notes', 'createdAt', 'updatedAt'])
+        && data.kind in ['registration', 'rental', 'settlement', 'thankyou', 'media']
+        && isStringBounded(data.title, 1, 240)
+        && isStringBounded(data.dueDate, 0, 32)
+        && isStringBounded(data.assignee, 0, 120)
+        && data.done is bool
+        && isStringBounded(data.notes, 0, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicInvitation(data) {
+      return data.keys().hasAll([
+          'weddingId', 'theme', 'coupleNames', 'coupleNamesEn', 'saveTheDateHeadline', 'saveTheDateHeadlineEn',
+          'weddingDate', 'weddingDateTBD', 'venueName', 'venueNameEn', 'venueAddress', 'mapUrl',
+          'travelInfoTh', 'travelInfoEn', 'storyTh', 'storyEn', 'welcomeMessage', 'welcomeMessageEn',
+          'dressCodeTitle', 'dressCodeNote', 'dressCodeNoteEn', 'dressCodeColors', 'coverImageUrl',
+          'galleryUrls', 'schedule', 'rsvpCeremonyOptions', 'rsvpCustomQuestions', 'rsvpDeadline',
+          'rsvpEnabled', 'guestbookEnabled', 'giftQrEnabled', 'giftQrImageUrl', 'giftAccountNote',
+          'published', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'weddingId', 'theme', 'coupleNames', 'coupleNamesEn', 'saveTheDateHeadline', 'saveTheDateHeadlineEn',
+          'weddingDate', 'weddingDateTBD', 'venueName', 'venueNameEn', 'venueAddress', 'mapUrl',
+          'travelInfoTh', 'travelInfoEn', 'storyTh', 'storyEn', 'welcomeMessage', 'welcomeMessageEn',
+          'dressCodeTitle', 'dressCodeNote', 'dressCodeNoteEn', 'dressCodeColors', 'coverImageUrl',
+          'galleryUrls', 'schedule', 'rsvpCeremonyOptions', 'rsvpCustomQuestions', 'rsvpDeadline',
+          'rsvpEnabled', 'guestbookEnabled', 'giftQrEnabled', 'giftQrImageUrl', 'giftAccountNote',
+          'published', 'updatedAt'
+        ])
+        && isValidId(data.weddingId)
+        && data.theme in ['rose-cream', 'sage-linen', 'champagne-ivory', 'warm-earth']
+        && isStringBounded(data.coupleNames, 1, 160)
+        && isStringBounded(data.coupleNamesEn, 0, 160)
+        && isStringBounded(data.saveTheDateHeadline, 0, 160)
+        && isStringBounded(data.saveTheDateHeadlineEn, 0, 160)
+        && isStringBounded(data.weddingDate, 0, 32)
+        && data.weddingDateTBD is bool
+        && isStringBounded(data.venueName, 0, 200)
+        && isStringBounded(data.venueNameEn, 0, 200)
+        && isStringBounded(data.venueAddress, 0, 400)
+        && isStringBounded(data.mapUrl, 0, 600)
+        && isStringBounded(data.travelInfoTh, 0, 1500)
+        && isStringBounded(data.travelInfoEn, 0, 1500)
+        && isStringBounded(data.storyTh, 0, 2000)
+        && isStringBounded(data.storyEn, 0, 2000)
+        && isStringBounded(data.welcomeMessage, 0, 1500)
+        && isStringBounded(data.welcomeMessageEn, 0, 1500)
+        && isStringBounded(data.dressCodeTitle, 0, 120)
+        && isStringBounded(data.dressCodeNote, 0, 400)
+        && isStringBounded(data.dressCodeNoteEn, 0, 400)
+        && isBoundedList(data.dressCodeColors, 6)
+        && (data.dressCodeColors.size() == 0 || data.dressCodeColors[0] is string)
+        && isStringBounded(data.coverImageUrl, 0, 600)
+        && isBoundedList(data.galleryUrls, 12)
+        && (data.galleryUrls.size() == 0 || data.galleryUrls[0] is string)
+        && isBoundedList(data.schedule, 20)
+        && (data.schedule.size() == 0 || data.schedule[0] is map)
+        && isBoundedList(data.rsvpCeremonyOptions, 12)
+        && (data.rsvpCeremonyOptions.size() == 0 || data.rsvpCeremonyOptions[0] is string)
+        && isBoundedList(data.rsvpCustomQuestions, 6)
+        && (data.rsvpCustomQuestions.size() == 0 || data.rsvpCustomQuestions[0] is string)
+        && isStringBounded(data.rsvpDeadline, 0, 32)
+        && data.rsvpEnabled is bool
+        && data.guestbookEnabled is bool
+        && data.giftQrEnabled is bool
+        && isStringBounded(data.giftQrImageUrl, 0, 600)
+        && isStringBounded(data.giftAccountNote, 0, 300)
+        && data.published is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicRsvp(data) {
+      return data.keys().hasAll([
+          'weddingId', 'editToken', 'lastEditProof', 'familyKey', 'familyName', 'guestName',
+          'familyMembersText', 'phone', 'attendance', 'companions', 'childrenCount',
+          'attendingCeremonies', 'dietaryRestrictions', 'customAnswers', 'message',
+          'importedToGuests', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'weddingId', 'editToken', 'lastEditProof', 'familyKey', 'familyName', 'guestName',
+          'familyMembersText', 'phone', 'attendance', 'companions', 'childrenCount',
+          'attendingCeremonies', 'dietaryRestrictions', 'customAnswers', 'message',
+          'importedToGuests', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.weddingId)
+        && isStringBounded(data.editToken, 24, 128)
+        && data.editToken.matches('^[a-zA-Z0-9_\\-]+$')
+        && isStringBounded(data.lastEditProof, 0, 128)
+        && isStringBounded(data.familyKey, 0, 80)
+        && isStringBounded(data.familyName, 0, 120)
+        && isStringBounded(data.guestName, 1, 160)
+        && isStringBounded(data.familyMembersText, 0, 400)
+        && isStringBounded(data.phone, 0, 40)
+        && data.attendance in ['attending', 'declined']
+        && isNonNegNumber(data.companions, 20)
+        && isNonNegNumber(data.childrenCount, 15)
+        && isBoundedList(data.attendingCeremonies, 12)
+        && (data.attendingCeremonies.size() == 0 || data.attendingCeremonies[0] is string)
+        && isStringBounded(data.dietaryRestrictions, 0, 300)
+        && isBoundedList(data.customAnswers, 6)
+        && (data.customAnswers.size() == 0 || data.customAnswers[0] is string)
+        && isStringBounded(data.message, 0, 600)
+        && data.importedToGuests is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuestbookWish(data) {
+      return data.keys().hasAll(['weddingId', 'authorName', 'message', 'createdAt'])
+        && data.keys().hasOnly(['weddingId', 'authorName', 'message', 'createdAt'])
+        && isValidId(data.weddingId)
+        && isStringBounded(data.authorName, 1, 120)
+        && isStringBounded(data.message, 1, 600)
+        && data.createdAt is timestamp;
+    }
+
+    // 4. User Personal Memberships Index (PII-isolated per user)
+    match /users/{userId}/memberships/{weddingId} {
+      allow get: if isVerifiedUser() && request.auth.uid == userId && isValidId(weddingId);
+      allow list: if isVerifiedUser() && request.auth.uid == userId;
+      allow create: if isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidId(weddingId)
+        && isValidUserMembership(incoming())
+        && incoming().weddingId == weddingId
+        && incoming().joinedAt == request.time
+        && existsAfter(/databases/$(database)/documents/weddings/$(weddingId)/members/$(userId));
+      allow update: if isVerifiedUser()
+        && request.auth.uid == userId
+        && isValidId(weddingId)
+        && isValidUserMembership(incoming())
+        && incoming().weddingId == existing().weddingId
+        && incoming().joinedAt == existing().joinedAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['coupleNames', 'weddingDate', 'role']);
+      allow delete: if isVerifiedUser() && request.auth.uid == userId && isValidId(weddingId);
+    }
+
+    // 5. Invite Codes Lookup (No list allowed — prevents enumeration)
+    match /inviteCodes/{inviteCode} {
+      allow get: if isVerifiedUser() && isValidId(inviteCode);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(inviteCode)
+        && isValidInviteCode(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && isWeddingOwner(incoming().weddingId);
+      allow update: if isVerifiedUser()
+        && isValidId(inviteCode)
+        && isValidInviteCode(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().weddingId == existing().weddingId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'label']);
+      allow delete: if isVerifiedUser()
+        && isValidId(inviteCode)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 6. Weddings Core & Master Gate Subcollections
+    match /weddings/{weddingId} {
+      allow get: if isValidId(weddingId) && isWeddingMember(weddingId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(weddingId)
+        && isValidWedding(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/weddings/$(weddingId)/members/$(request.auth.uid));
+      allow update: if isVerifiedUser()
+        && isValidId(weddingId)
+        && isValidWedding(incoming())
+        && canEditWedding(weddingId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'coupleNames', 'weddingDate', 'weddingDateTBD', 'venueName', 'venueAddress',
+          'totalBudget', 'estimatedGuests', 'spouseNationality', 'selectedCeremonies', 'updatedAt'
+        ]);
+      allow delete: if isValidId(weddingId) && isWeddingOwner(weddingId);
+
+      // Members RBAC subcollection (Master Source of Truth)
+      match /members/{memberId} {
+        allow get: if isValidId(weddingId) && isValidId(memberId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId)
+          && isValidId(memberId)
+          && isValidWeddingMember(incoming())
+          && incoming().userId == memberId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            // Action A: Owner bootstrap during atomic wedding creation
+            (
+              memberId == request.auth.uid
+              && incoming().role == 'owner'
+              && incoming().addedBy == request.auth.uid
+              && getAfter(/databases/$(database)/documents/weddings/$(weddingId)).data.ownerId == request.auth.uid
+            ) ||
+            // Action B: Verified user joining via valid invite code
+            (
+              memberId == request.auth.uid
+              && incoming().role in ['editor', 'viewer']
+              && ('inviteCode' in incoming())
+              && isValidId(incoming().inviteCode)
+              && exists(/databases/$(database)/documents/inviteCodes/$(incoming().inviteCode))
+              && get(/databases/$(database)/documents/inviteCodes/$(incoming().inviteCode)).data.active == true
+              && get(/databases/$(database)/documents/inviteCodes/$(incoming().inviteCode)).data.weddingId == weddingId
+              && get(/databases/$(database)/documents/inviteCodes/$(incoming().inviteCode)).data.role == incoming().role
+              && get(/databases/$(database)/documents/inviteCodes/$(incoming().inviteCode)).data.ownerId == incoming().addedBy
+            )
+          );
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId)
+          && isValidId(memberId)
+          && isValidWeddingMember(incoming())
+          && isWeddingOwner(weddingId)
+          && incoming().userId == existing().userId
+          && incoming().addedBy == existing().addedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']);
+        allow delete: if isValidId(weddingId)
+          && isValidId(memberId)
+          && isWeddingOwner(weddingId)
+          && memberId != request.auth.uid;
+      }
+
+      // Tasks (Checklist)
+      match /tasks/{taskId} {
+        allow get: if isValidId(weddingId) && isValidId(taskId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(taskId)
+          && isValidTask(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(taskId)
+          && isValidTask(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'phase', 'dueDate', 'assignee', 'status', 'priority', 'notes', 'updatedAt']);
+        allow delete: if isValidId(weddingId) && isValidId(taskId) && canEditWedding(weddingId);
+      }
+
+      // Ceremonies, Gate Envelopes, Sinsod & Elder Gifts
+      match /ceremonies/{ceremonyId} {
+        allow get: if isValidId(weddingId) && isValidId(ceremonyId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(ceremonyId)
+          && isValidCeremony(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(ceremonyId)
+          && isValidCeremony(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'title', 'enabled', 'timeStart', 'timeEnd', 'location', 'gateEnvelopeCount',
+            'steps', 'itemsToPrepare', 'participants', 'sinsodItems', 'elderGifts', 'notes', 'order', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(ceremonyId) && canEditWedding(weddingId);
+      }
+
+      // Budget Items
+      match /budgetItems/{itemId} {
+        allow get: if isValidId(weddingId) && isValidId(itemId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidBudgetItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidBudgetItem(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'title', 'estimatedAmount', 'actualAmount', 'paidAmount',
+            'payer', 'dueDate', 'vendorName', 'notes', 'installments', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
+      }
+
+      // Guests & Envelopes (Strictly Private to Wedding Members)
+      match /guests/{guestId} {
+        allow get: if isValidId(weddingId) && isValidId(guestId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(guestId)
+          && isValidGuest(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(guestId)
+          && isValidGuest(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'nickname', 'familyName', 'group', 'side', 'tier', 'phone', 'mailingAddress',
+            'companions', 'childrenCount', 'dietaryRestrictions', 'invitationStatus', 'rsvpStatus',
+            'attendingCeremonies', 'tableId', 'envelopeAmount', 'giftDescription', 'thankYouSent',
+            'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(guestId) && canEditWedding(weddingId);
+      }
+
+      // Seating Tables
+      match /tables/{tableId} {
+        allow get: if isValidId(weddingId) && isValidId(tableId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(tableId)
+          && isValidSeatingTable(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(tableId)
+          && isValidSeatingTable(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'capacity', 'zone', 'order', 'updatedAt']);
+        allow delete: if isValidId(weddingId) && isValidId(tableId) && canEditWedding(weddingId);
+      }
+
+      // Vendors
+      match /vendors/{vendorId} {
+        allow get: if isValidId(weddingId) && isValidId(vendorId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(vendorId)
+          && isValidVendor(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(vendorId)
+          && isValidVendor(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'name', 'contactName', 'phone', 'lineId', 'quoteAmount', 'depositAmount',
+            'bookingStatus', 'contractUrl', 'cancellationPolicy', 'packageDetails', 'pros', 'cons',
+            'questions', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(vendorId) && canEditWedding(weddingId);
+      }
+
+      // Wedding Day Schedule
+      match /scheduleItems/{itemId} {
+        allow get: if isValidId(weddingId) && isValidId(itemId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidScheduleItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidScheduleItem(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'timeStart', 'timeEnd', 'title', 'location', 'owner', 'notes', 'order', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
+      }
+
+      // Wedding Day Ops (Crew, Emergency, Packing, Backup)
+      match /dayOps/{docId} {
+        allow get: if isValidId(weddingId) && isValidId(docId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(docId)
+          && isValidDayOp(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(docId)
+          && isValidDayOp(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'detail', 'phone', 'checked', 'updatedAt']);
+        allow delete: if isValidId(weddingId) && isValidId(docId) && canEditWedding(weddingId);
+      }
+
+      // Registration & Post-Wedding Checklists
+      match /postItems/{itemId} {
+        allow get: if isValidId(weddingId) && isValidId(itemId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidPostItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidPostItem(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['kind', 'title', 'dueDate', 'assignee', 'done', 'notes', 'updatedAt']);
+        allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
+      }
+    }
+
+    // 7. Public Invitation (Strictly Isolated Public Fields Only)
+    match /publicInvitations/{weddingId} {
+      allow get: if isValidId(weddingId) && (existing().published == true || isWeddingMember(weddingId));
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(weddingId)
+        && isValidPublicInvitation(incoming())
+        && incoming().weddingId == weddingId
+        && incoming().updatedAt == request.time
+        && (
+          canEditWedding(weddingId) ||
+          getAfter(/databases/$(database)/documents/weddings/$(weddingId)).data.ownerId == request.auth.uid
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(weddingId)
+        && isValidPublicInvitation(incoming())
+        && incoming().weddingId == existing().weddingId
+        && incoming().updatedAt == request.time
+        && canEditWedding(weddingId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'theme', 'coupleNames', 'coupleNamesEn', 'saveTheDateHeadline', 'saveTheDateHeadlineEn',
+          'weddingDate', 'weddingDateTBD', 'venueName', 'venueNameEn', 'venueAddress', 'mapUrl',
+          'travelInfoTh', 'travelInfoEn', 'storyTh', 'storyEn', 'welcomeMessage', 'welcomeMessageEn',
+          'dressCodeTitle', 'dressCodeNote', 'dressCodeNoteEn', 'dressCodeColors', 'coverImageUrl',
+          'galleryUrls', 'schedule', 'rsvpCeremonyOptions', 'rsvpCustomQuestions', 'rsvpDeadline',
+          'rsvpEnabled', 'guestbookEnabled', 'giftQrEnabled', 'giftQrImageUrl', 'giftAccountNote',
+          'published', 'updatedAt'
+        ]);
+      allow delete: if isValidId(weddingId) && isWeddingOwner(weddingId);
+
+      // Unauthenticated Public RSVPs (Zero public read; guest can edit ONLY own doc via cryptographic editToken rotation)
+      match /rsvps/{rsvpId} {
+        allow get: if isValidId(weddingId) && isValidId(rsvpId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isValidId(weddingId)
+          && isValidId(rsvpId)
+          && isValidPublicRsvp(incoming())
+          && incoming().weddingId == weddingId
+          && incoming().lastEditProof == ''
+          && incoming().importedToGuests == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/publicInvitations/$(weddingId))
+          && get(/databases/$(database)/documents/publicInvitations/$(weddingId)).data.published == true
+          && get(/databases/$(database)/documents/publicInvitations/$(weddingId)).data.rsvpEnabled == true;
+        allow update: if isValidId(weddingId)
+          && isValidId(rsvpId)
+          && isValidPublicRsvp(incoming())
+          && incoming().weddingId == existing().weddingId
+          && incoming().familyKey == existing().familyKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Submitting family editing ONLY their own response by proving and rotating secret editToken
+            (
+              existing().editToken.size() >= 24
+              && incoming().lastEditProof == existing().editToken
+              && incoming().editToken != existing().editToken
+              && incoming().importedToGuests == existing().importedToGuests
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'editToken', 'lastEditProof', 'familyName', 'guestName', 'familyMembersText',
+                'phone', 'attendance', 'companions', 'childrenCount', 'attendingCeremonies',
+                'dietaryRestrictions', 'customAnswers', 'message', 'updatedAt'
+              ])
+            ) ||
+            // Action 2: Wedding editor marking RSVP as imported into guest list
+            (
+              canEditWedding(weddingId)
+              && incoming().editToken == existing().editToken
+              && incoming().lastEditProof == existing().lastEditProof
+              && incoming().diff(existing()).affectedKeys().hasOnly(['importedToGuests', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(weddingId) && isValidId(rsvpId) && canEditWedding(weddingId);
+      }
+
+      // Public Guestbook Wishes (Readable & creatable only when invitation is published and guestbook enabled; moderated by editors)
+      match /guestbook/{wishId} {
+        allow get: if isValidId(weddingId) && isValidId(wishId)
+          && (
+            isWeddingMember(weddingId) ||
+            (
+              exists(/databases/$(database)/documents/publicInvitations/$(weddingId))
+              && get(/databases/$(database)/documents/publicInvitations/$(weddingId)).data.published == true
+              && get(/databases/$(database)/documents/publicInvitations/$(weddingId)).data.guestbookEnabled == true
+            )
+          );
+        allow list: if isValidId(weddingId)
+          && (
+            isWeddingMember(weddingId) ||
+            (
+              exists(/databases/$(database)/documents/publicInvitations/$(weddingId))
+              && get(/databases/$(database)/documents/publicInvitations/$(weddingId)).data.published == true
+              && get(/databases/$(database)/documents/publicInvitations/$(weddingId)).data.guestbookEnabled == true
+            )
+          );
+        allow create: if isValidId(weddingId)
+          && isValidId(wishId)
+          && isValidGuestbookWish(incoming())
+          && incoming().weddingId == weddingId
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/publicInvitations/$(weddingId))
+          && get(/databases/$(database)/documents/publicInvitations/$(weddingId)).data.published == true
+          && get(/databases/$(database)/documents/publicInvitations/$(weddingId)).data.guestbookEnabled == true;
+        allow update: if false;
+        allow delete: if isValidId(weddingId) && isValidId(wishId) && canEditWedding(weddingId);
+      }
+    }
+  }
+}

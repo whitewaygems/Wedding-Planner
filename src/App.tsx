@@ -1,0 +1,1107 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { auth, signInWithGoogle, signOutUser, testFirestoreConnection } from './lib/firebase';
+import {
+  batchAddGuests,
+  createInviteCode,
+  createWeddingWorkspace,
+  CreateWeddingInput,
+  deleteGuestbookWish,
+  deletePublicRsvp,
+  deleteSubItem,
+  fetchPublicGuestbook,
+  fetchPublicInvitation,
+  joinWeddingByCode,
+  loadUserMemberships,
+  markRsvpImported,
+  postPublicGuestbookWish,
+  removeMember,
+  revokeInviteCode,
+  savePublicInvitation,
+  saveSubItem,
+  submitPublicRsvp,
+  SubmitRsvpInput,
+  subscribePublicInvitation,
+  subscribeSubcollection,
+  subscribeWeddingDoc,
+  updateMemberRole,
+  updatePublicRsvp,
+  updateWeddingSettings,
+  WorkspaceState,
+} from './lib/weddingService';
+import {
+  BudgetItem,
+  CeremonyItem,
+  DayOpItem,
+  GuestbookWishDoc,
+  GuestItem,
+  InviteCodeDoc,
+  MemberRole,
+  NavSection,
+  PostWeddingItem,
+  PublicInvitationDoc,
+  PublicRsvpDoc,
+  ScheduleItem,
+  SeatingTable,
+  TaskItem,
+  UserMembership,
+  VendorItem,
+  WeddingDoc,
+  WeddingMember,
+} from './types/wedding';
+import {
+  generateInitialBudgetItems,
+  generateInitialCeremonies,
+  generateInitialChecklist,
+  generateInitialDayOps,
+  generateInitialPostWeddingItems,
+  generateInitialPublicSchedule,
+  generateInitialSchedule,
+  THAI_CEREMONY_TEMPLATES,
+} from './data/thaiTemplates';
+import { computeAutoSeatingAssignments, generateSecureId } from './utils/thaiFormat';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { AppShell } from './components/AppShell';
+import { InlineAlert, LoadingSkeleton } from './components/ui/CommonUI';
+import { AuthWelcomeView } from './components/views/AuthWelcomeView';
+import { OnboardingView } from './components/views/OnboardingView';
+import { DashboardView } from './components/views/DashboardView';
+import { ChecklistView } from './components/views/ChecklistView';
+import { CeremoniesView } from './components/views/CeremoniesView';
+import { BudgetView } from './components/views/BudgetView';
+import { GuestsView } from './components/views/GuestsView';
+import { InvitationEditorView } from './components/views/InvitationEditorView';
+import { PublicInvitationPage } from './components/views/PublicInvitationPage';
+import { VendorsView } from './components/views/VendorsView';
+import { WeddingDayView } from './components/views/WeddingDayView';
+import { RegistrationView } from './components/views/RegistrationView';
+import { PostWeddingView } from './components/views/PostWeddingView';
+import { TeamView, WeddingSettingsView } from './components/views/TeamAndSettingsView';
+
+const EMPTY_WORKSPACE: WorkspaceState = {
+  wedding: null,
+  members: [],
+  tasks: [],
+  ceremonies: [],
+  budgetItems: [],
+  guests: [],
+  tables: [],
+  vendors: [],
+  scheduleItems: [],
+  dayOps: [],
+  postItems: [],
+  invitation: null,
+  rsvps: [],
+  guestbook: [],
+};
+
+function createLocalTemplateWorkspace(input: CreateWeddingInput): WorkspaceState {
+  const weddingId = 'local-preview';
+  const wedding: WeddingDoc = {
+    id: weddingId,
+    coupleNames: input.coupleNames,
+    weddingDate: input.weddingDateTBD ? '' : input.weddingDate,
+    weddingDateTBD: input.weddingDateTBD,
+    venueName: input.venueName,
+    venueAddress: input.venueAddress,
+    totalBudget: input.totalBudget,
+    estimatedGuests: input.estimatedGuests,
+    spouseNationality: input.spouseNationality,
+    selectedCeremonies: input.selectedCeremonies,
+    ownerId: 'local-owner',
+  };
+
+  const ceremonyLabels = THAI_CEREMONY_TEMPLATES.filter((c) => input.selectedCeremonies.includes(c.id))
+    .map((c) => c.label)
+    .slice(0, 12);
+
+  return {
+    wedding,
+    members: [
+      {
+        id: 'local-owner',
+        userId: 'local-owner',
+        email: '',
+        displayName: input.coupleNames,
+        role: 'owner',
+        addedBy: 'local-owner',
+      },
+    ],
+    tasks: generateInitialChecklist(input.selectedCeremonies, wedding.weddingDate).map((t) => ({
+      ...t,
+      id: generateSecureId(10),
+    })),
+    ceremonies: generateInitialCeremonies(input.selectedCeremonies, wedding.venueName).map((c) => ({
+      ...c,
+      id: generateSecureId(10),
+    })),
+    budgetItems: generateInitialBudgetItems().map((b) => ({
+      ...b,
+      id: generateSecureId(10),
+    })),
+    guests: [],
+    tables: [],
+    vendors: [],
+    scheduleItems: generateInitialSchedule(input.selectedCeremonies, wedding.venueName).map((s) => ({
+      ...s,
+      id: generateSecureId(10),
+    })),
+    dayOps: generateInitialDayOps().map((o) => ({
+      ...o,
+      id: generateSecureId(10),
+    })),
+    postItems: generateInitialPostWeddingItems(input.spouseNationality).map((p) => ({
+      ...p,
+      id: generateSecureId(10),
+    })),
+    invitation: {
+      weddingId,
+      theme: 'rose-cream',
+      coupleNames: wedding.coupleNames,
+      coupleNamesEn: '',
+      saveTheDateHeadline: 'Save the Date · ขอเรียนเชิญร่วมงานมงคลสมรส',
+      saveTheDateHeadlineEn: 'Save the Date · Wedding Invitation',
+      weddingDate: wedding.weddingDate,
+      weddingDateTBD: wedding.weddingDateTBD,
+      venueName: wedding.venueName,
+      venueNameEn: '',
+      venueAddress: wedding.venueAddress,
+      mapUrl: '',
+      travelInfoTh: '',
+      travelInfoEn: '',
+      storyTh: '',
+      storyEn: '',
+      welcomeMessage: 'ขอเรียนเชิญทุกท่านร่วมเป็นเกียรติและแสดงความยินดีในวันสำคัญของเรา',
+      welcomeMessageEn: 'With joyful hearts, we invite you to celebrate our wedding day.',
+      dressCodeTitle: 'โทนสีงานแต่งงาน / Dress Code',
+      dressCodeNote: 'ครีม ชมพูกุหลาบ เขียวเสจ หรือโทนสุภาพ',
+      dressCodeNoteEn: 'Cream, dusty rose, sage green, or soft neutral tones',
+      dressCodeColors: ['#F4EFE6', '#D8A7B1', '#8FA992', '#C5B49A'],
+      coverImageUrl: '',
+      galleryUrls: [],
+      schedule: generateInitialPublicSchedule(input.selectedCeremonies),
+      rsvpCeremonyOptions: ceremonyLabels.length > 0 ? ceremonyLabels : ['พิธีเช้า', 'งานฉลองมงคลสมรส'],
+      rsvpCustomQuestions: [],
+      rsvpDeadline: '',
+      rsvpEnabled: true,
+      guestbookEnabled: true,
+      giftQrEnabled: false,
+      giftQrImageUrl: '',
+      giftAccountNote: '',
+      published: false,
+    },
+    rsvps: [],
+    guestbook: [],
+  };
+}
+
+function WeddingPlannerApp() {
+  const urlParams = useMemo(() => new URLSearchParams(window.location.search), []);
+  const publicInviteParam = urlParams.get('invite') || urlParams.get('rsvp');
+  const autostartParam = urlParams.get('autostart');
+  const isLocalAutostart = autostartParam === '1' || autostartParam === 'onboarding';
+
+  // Public Invitation standalone mode
+  const [standalonePublicId, setStandalonePublicId] = useState<string | null>(publicInviteParam);
+  const [standaloneInvitation, setStandaloneInvitation] = useState<PublicInvitationDoc | null>(null);
+  const [standaloneGuestbook, setStandaloneGuestbook] = useState<GuestbookWishDoc[]>([]);
+  const [standaloneLoading, setStandaloneLoading] = useState<boolean>(Boolean(publicInviteParam));
+  const [standaloneError, setStandaloneError] = useState<string | null>(null);
+
+  // Preview public invitation from inside workspace
+  const [previewingPublic, setPreviewingPublic] = useState(false);
+
+  // Auth & Workspace selection
+  const [authReady, setAuthReady] = useState(isLocalAutostart);
+  const [user, setUser] = useState<User | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [connectionOffline, setConnectionOffline] = useState(false);
+
+  const [memberships, setMemberships] = useState<UserMembership[]>([]);
+  const [membershipsLoaded, setMembershipsLoaded] = useState(isLocalAutostart);
+  const [activeWeddingId, setActiveWeddingId] = useState<string | null>(
+    autostartParam === '1' ? 'local-preview' : null
+  );
+  const [showOnboarding, setShowOnboarding] = useState(autostartParam === 'onboarding');
+  const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
+  const [activeInvites, setActiveInvites] = useState<InviteCodeDoc[]>([]);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [loadingWorkspace, setLoadingWorkspace] = useState(false);
+
+  const [workspace, setWorkspace] = useState<WorkspaceState>(() =>
+    autostartParam === '1'
+      ? createLocalTemplateWorkspace({
+          coupleNames: 'คู่บ่าวสาว (เทมเพลตเริ่มต้น)',
+          weddingDate: '2027-02-14',
+          weddingDateTBD: false,
+          venueName: '',
+          venueAddress: '',
+          totalBudget: 0,
+          estimatedGuests: 0,
+          spouseNationality: 'thai-thai',
+          selectedCeremonies: [
+            'khan-maak',
+            'gate-ceremony',
+            'engagement',
+            'sinsod-counting',
+            'rab-wai',
+            'rod-nam-sang',
+            'reception',
+          ],
+        })
+      : EMPTY_WORKSPACE
+  );
+
+  // Boot connection check & Auth listener
+  useEffect(() => {
+    if (isLocalAutostart) return;
+    testFirestoreConnection().then((ok) => {
+      if (!ok) setConnectionOffline(true);
+    });
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      setUser(fbUser);
+      setAuthReady(true);
+    });
+    return unsub;
+  }, [isLocalAutostart]);
+
+  // Load standalone public invitation + public guestbook (No login required!)
+  useEffect(() => {
+    if (!standalonePublicId) return;
+    setStandaloneLoading(true);
+    setStandaloneError(null);
+    Promise.all([
+      fetchPublicInvitation(standalonePublicId),
+      fetchPublicGuestbook(standalonePublicId).catch(() => []),
+    ])
+      .then(([docData, wishes]) => {
+        setStandaloneInvitation(docData);
+        setStandaloneGuestbook(wishes);
+        if (!docData) setStandaloneError('ไม่พบข้อมูลการ์ดเชิญจากลิงก์นี้');
+      })
+      .catch(() => {
+        setStandaloneError('ไม่สามารถโหลดการ์ดเชิญได้ กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ต');
+      })
+      .finally(() => setStandaloneLoading(false));
+  }, [standalonePublicId]);
+
+  // Load user's wedding memberships after sign-in
+  useEffect(() => {
+    if (isLocalAutostart || !authReady || !user) {
+      if (!isLocalAutostart) {
+        setMemberships([]);
+        setMembershipsLoaded(false);
+        setActiveWeddingId(null);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    loadUserMemberships(user.uid)
+      .then((list) => {
+        if (cancelled) return;
+        setMemberships(list);
+        setMembershipsLoaded(true);
+        if (list.length > 0) {
+          const savedId = localStorage.getItem(`wanwiwah_last_${user.uid}`);
+          const match = list.find((m) => m.weddingId === savedId) ?? list[0];
+          setActiveWeddingId(match.weddingId);
+          setShowOnboarding(false);
+        } else {
+          setActiveWeddingId(null);
+          setShowOnboarding(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMembershipsLoaded(true);
+          setWorkspaceError('ไม่สามารถโหลดรายการงานแต่งงานของคุณได้ กรุณาลองรีเฟรชหน้าจอ');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isLocalAutostart, authReady, user]);
+
+  // Subscribe to active wedding & subcollections in Cloud Firestore
+  useEffect(() => {
+    if (isLocalAutostart || !authReady || !user || !activeWeddingId) return;
+    setLoadingWorkspace(true);
+    setWorkspaceError(null);
+
+    const onSubError = () => {
+      setWorkspaceError('ไม่สามารถซิงก์ข้อมูลบางส่วนได้ กรุณาตรวจสอบสิทธิ์สมาชิกหรือการเชื่อมต่อ');
+    };
+
+    const unsubs = [
+      subscribeWeddingDoc(
+        activeWeddingId,
+        (w) => {
+          setWorkspace((prev) => ({ ...prev, wedding: w }));
+          setLoadingWorkspace(false);
+        },
+        () => {
+          setLoadingWorkspace(false);
+          onSubError();
+        }
+      ),
+      subscribeSubcollection<WeddingMember>(
+        `weddings/${activeWeddingId}/members`,
+        50,
+        (members) => setWorkspace((prev) => ({ ...prev, members })),
+        onSubError
+      ),
+      subscribeSubcollection<TaskItem>(
+        `weddings/${activeWeddingId}/tasks`,
+        200,
+        (tasks) => setWorkspace((prev) => ({ ...prev, tasks })),
+        onSubError
+      ),
+      subscribeSubcollection<CeremonyItem>(
+        `weddings/${activeWeddingId}/ceremonies`,
+        40,
+        (ceremonies) => setWorkspace((prev) => ({ ...prev, ceremonies })),
+        onSubError
+      ),
+      subscribeSubcollection<BudgetItem>(
+        `weddings/${activeWeddingId}/budgetItems`,
+        200,
+        (budgetItems) => setWorkspace((prev) => ({ ...prev, budgetItems })),
+        onSubError
+      ),
+      subscribeSubcollection<GuestItem>(
+        `weddings/${activeWeddingId}/guests`,
+        500,
+        (guests) => setWorkspace((prev) => ({ ...prev, guests })),
+        onSubError
+      ),
+      subscribeSubcollection<SeatingTable>(
+        `weddings/${activeWeddingId}/tables`,
+        100,
+        (tables) => setWorkspace((prev) => ({ ...prev, tables })),
+        onSubError
+      ),
+      subscribeSubcollection<VendorItem>(
+        `weddings/${activeWeddingId}/vendors`,
+        100,
+        (vendors) => setWorkspace((prev) => ({ ...prev, vendors })),
+        onSubError
+      ),
+      subscribeSubcollection<ScheduleItem>(
+        `weddings/${activeWeddingId}/scheduleItems`,
+        150,
+        (scheduleItems) => setWorkspace((prev) => ({ ...prev, scheduleItems })),
+        onSubError
+      ),
+      subscribeSubcollection<DayOpItem>(
+        `weddings/${activeWeddingId}/dayOps`,
+        150,
+        (dayOps) => setWorkspace((prev) => ({ ...prev, dayOps })),
+        onSubError
+      ),
+      subscribeSubcollection<PostWeddingItem>(
+        `weddings/${activeWeddingId}/postItems`,
+        100,
+        (postItems) => setWorkspace((prev) => ({ ...prev, postItems })),
+        onSubError
+      ),
+      subscribePublicInvitation(
+        activeWeddingId,
+        (invitation) => setWorkspace((prev) => ({ ...prev, invitation })),
+        onSubError
+      ),
+      subscribeSubcollection<PublicRsvpDoc>(
+        `publicInvitations/${activeWeddingId}/rsvps`,
+        300,
+        (rsvps) => setWorkspace((prev) => ({ ...prev, rsvps })),
+        onSubError
+      ),
+      subscribeSubcollection<GuestbookWishDoc>(
+        `publicInvitations/${activeWeddingId}/guestbook`,
+        100,
+        (guestbook) => setWorkspace((prev) => ({ ...prev, guestbook })),
+        onSubError
+      ),
+    ];
+
+    return () => {
+      unsubs.forEach((fn) => fn());
+    };
+  }, [isLocalAutostart, authReady, user, activeWeddingId]);
+
+  const currentUserId = isLocalAutostart ? 'local-owner' : user?.uid ?? '';
+  const currentUserDisplayName = isLocalAutostart
+    ? workspace.wedding?.coupleNames || 'คู่บ่าวสาว'
+    : user?.displayName || user?.email || 'คู่บ่าวสาว';
+
+  const currentRole: MemberRole = useMemo(() => {
+    if (isLocalAutostart) return 'owner';
+    const member = workspace.members.find((m) => m.userId === currentUserId);
+    if (member) return member.role;
+    if (workspace.wedding?.ownerId === currentUserId) return 'owner';
+    return 'viewer';
+  }, [isLocalAutostart, workspace.members, workspace.wedding, currentUserId]);
+
+  const canEdit = currentRole === 'owner' || currentRole === 'editor';
+  const isOwner = currentRole === 'owner';
+
+  // Standalone public invitation route (no login needed!)
+  if (standalonePublicId) {
+    return (
+      <PublicInvitationPage
+        invitation={standaloneInvitation}
+        guestbook={standaloneGuestbook}
+        loading={standaloneLoading}
+        error={standaloneError}
+        onSubmitRsvp={submitPublicRsvp}
+        onUpdateRsvp={updatePublicRsvp}
+        onPostGuestbookWish={async (wId, authorName, message) => {
+          const created = await postPublicGuestbookWish(wId, authorName, message);
+          setStandaloneGuestbook((prev) => [created, ...prev]);
+        }}
+        onBackToApp={() => {
+          setStandalonePublicId(null);
+          window.history.replaceState({}, '', '/');
+        }}
+      />
+    );
+  }
+
+  // Preview public invitation from inside workspace (works even before publishing!)
+  if (previewingPublic && workspace.wedding) {
+    return (
+      <PublicInvitationPage
+        invitation={workspace.invitation}
+        guestbook={workspace.guestbook}
+        loading={false}
+        error={null}
+        isPreview
+        onSubmitRsvp={async (wId, input) => {
+          if (isLocalAutostart) {
+            const rsvpId = generateSecureId(18);
+            const editToken = generateSecureId(28);
+            setWorkspace((prev) => ({
+              ...prev,
+              rsvps: [
+                ...prev.rsvps,
+                {
+                  id: rsvpId,
+                  weddingId: wId,
+                  editToken,
+                  lastEditProof: '',
+                  ...input,
+                  importedToGuests: false,
+                },
+              ],
+            }));
+            return { rsvpId, editToken };
+          }
+          return submitPublicRsvp(wId, input);
+        }}
+        onUpdateRsvp={async (wId, rsvpId, editToken, input) => {
+          if (isLocalAutostart) {
+            const nextToken = generateSecureId(28);
+            setWorkspace((prev) => ({
+              ...prev,
+              rsvps: prev.rsvps.map((r) =>
+                r.id === rsvpId && r.editToken === editToken
+                  ? { ...r, ...input, editToken: nextToken, lastEditProof: editToken }
+                  : r
+              ),
+            }));
+            return { editToken: nextToken };
+          }
+          return updatePublicRsvp(wId, rsvpId, editToken, input);
+        }}
+        onPostGuestbookWish={async (wId, authorName, message) => {
+          if (isLocalAutostart) {
+            const wish: GuestbookWishDoc = {
+              id: generateSecureId(14),
+              weddingId: wId,
+              authorName,
+              message,
+            };
+            setWorkspace((prev) => ({ ...prev, guestbook: [wish, ...prev.guestbook] }));
+            return;
+          }
+          await postPublicGuestbookWish(wId, authorName, message);
+        }}
+        onBackToApp={() => setPreviewingPublic(false)}
+      />
+    );
+  }
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6">
+        <div className="max-w-lg w-full">
+          <LoadingSkeleton rows={3} />
+        </div>
+      </div>
+    );
+  }
+
+  if (!isLocalAutostart && !user) {
+    return (
+      <AuthWelcomeView
+        loading={false}
+        error={authError}
+        onSignIn={async () => {
+          setAuthError(null);
+          try {
+            await signInWithGoogle();
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : '';
+            if (msg.includes('popup-closed-by-user')) {
+              setAuthError('คุณปิดหน้าต่างเข้าสู่ระบบ Google ก่อนดำเนินการเสร็จสิ้น กรุณาลองใหม่อีกครั้ง');
+            } else {
+              setAuthError('ไม่สามารถเข้าสู่ระบบด้วย Google ได้ในขณะนี้ กรุณาอนุญาตป๊อปอัปและลองใหม่อีกครั้ง');
+            }
+          }
+        }}
+      />
+    );
+  }
+
+  if (!membershipsLoaded) {
+    return (
+      <div className="min-h-screen bg-[#FAF7F2] p-6 max-w-4xl mx-auto">
+        <LoadingSkeleton rows={4} />
+      </div>
+    );
+  }
+
+  if (showOnboarding || !activeWeddingId) {
+    return (
+      <OnboardingView
+        userDisplayName={currentUserDisplayName}
+        hasExistingWorkspaces={memberships.length > 0}
+        onCancel={() => setShowOnboarding(false)}
+        onSignOut={() => {
+          if (!isLocalAutostart) signOutUser();
+        }}
+        onCreateWedding={async (input) => {
+          if (isLocalAutostart) {
+            const localWs = createLocalTemplateWorkspace(input);
+            setWorkspace(localWs);
+            setActiveWeddingId(localWs.wedding!.id);
+            setShowOnboarding(false);
+            setActiveSection('dashboard');
+            return;
+          }
+          if (!user) return;
+          const newId = await createWeddingWorkspace(
+            {
+              uid: user.uid,
+              email: user.email || '',
+              displayName: user.displayName || 'คู่บ่าวสาว',
+            },
+            input
+          );
+          const refreshed = await loadUserMemberships(user.uid);
+          setMemberships(refreshed);
+          setActiveWeddingId(newId);
+          localStorage.setItem(`wanwiwah_last_${user.uid}`, newId);
+          setShowOnboarding(false);
+          setActiveSection('dashboard');
+        }}
+        onJoinByCode={async (code) => {
+          if (isLocalAutostart || !user) {
+            throw new Error('กรุณาเข้าสู่ระบบด้วย Google เพื่อเข้าร่วมงานด้วยรหัสคำเชิญ');
+          }
+          const res = await joinWeddingByCode(
+            {
+              uid: user.uid,
+              email: user.email || '',
+              displayName: user.displayName || 'ผู้ช่วยงาน',
+            },
+            code
+          );
+          const refreshed = await loadUserMemberships(user.uid);
+          setMemberships(refreshed);
+          setActiveWeddingId(res.weddingId);
+          localStorage.setItem(`wanwiwah_last_${user.uid}`, res.weddingId);
+          setShowOnboarding(false);
+          setActiveSection('dashboard');
+        }}
+      />
+    );
+  }
+
+  if (loadingWorkspace || !workspace.wedding) {
+    return (
+      <div className="min-h-screen bg-[#FAF7F2] p-6 max-w-5xl mx-auto">
+        <LoadingSkeleton rows={5} />
+      </div>
+    );
+  }
+
+  const wedding = workspace.wedding;
+
+  const mutateSub = async <T extends { id: string }>(
+    key: keyof WorkspaceState,
+    subName: string,
+    id: string | null,
+    data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>
+  ) => {
+    if (isLocalAutostart) {
+      const targetId = id || generateSecureId(12);
+      setWorkspace((prev) => {
+        const list = prev[key] as unknown as T[];
+        const nextList = id
+          ? list.map((item) => (item.id === id ? ({ ...item, ...data } as T) : item))
+          : [...list, { id: targetId, ...data } as T];
+        return { ...prev, [key]: nextList };
+      });
+      return;
+    }
+    await saveSubItem(wedding.id, subName, id, data as Record<string, unknown>);
+  };
+
+  const removeSub = async <T extends { id: string }>(
+    key: keyof WorkspaceState,
+    subName: string,
+    id: string
+  ) => {
+    if (isLocalAutostart) {
+      setWorkspace((prev) => {
+        const list = prev[key] as unknown as T[];
+        return { ...prev, [key]: list.filter((item) => item.id !== id) };
+      });
+      return;
+    }
+    await deleteSubItem(wedding.id, subName, id);
+  };
+
+  const ceremonyLabelsForGuests = workspace.ceremonies
+    .filter((c) => c.enabled !== false)
+    .sort((a, b) => a.order - b.order)
+    .map((c) => c.title);
+
+  return (
+    <AppShell
+      wedding={wedding}
+      memberships={memberships}
+      activeSection={activeSection}
+      role={currentRole}
+      userDisplayName={currentUserDisplayName}
+      onSelectSection={setActiveSection}
+      onSwitchWedding={(id) => {
+        setActiveWeddingId(id);
+        if (user) localStorage.setItem(`wanwiwah_last_${user.uid}`, id);
+      }}
+      onSignOut={() => {
+        if (!isLocalAutostart) signOutUser();
+      }}
+    >
+      {connectionOffline && (
+        <div className="mb-4 no-print">
+          <InlineAlert
+            tone="warning"
+            message="การเชื่อมต่อฐานข้อมูลอาจไม่เสถียร กรุณาตรวจสอบอินเทอร์เน็ตของคุณ"
+          />
+        </div>
+      )}
+      {workspaceError && (
+        <div className="mb-4 no-print">
+          <InlineAlert
+            tone="error"
+            message={workspaceError}
+            onDismiss={() => setWorkspaceError(null)}
+          />
+        </div>
+      )}
+
+      {activeSection === 'dashboard' && (
+        <DashboardView
+          wedding={wedding}
+          tasks={workspace.tasks}
+          budgetItems={workspace.budgetItems}
+          guests={workspace.guests}
+          rsvps={workspace.rsvps}
+          canEdit={canEdit}
+          onNavigate={setActiveSection}
+          onToggleTaskDone={async (task) => {
+            await mutateSub<TaskItem>('tasks', 'tasks', task.id, {
+              title: task.title,
+              phase: task.phase,
+              dueDate: task.dueDate,
+              assignee: task.assignee,
+              status: task.status === 'done' ? 'todo' : 'done',
+              priority: task.priority,
+              notes: task.notes,
+            });
+          }}
+        />
+      )}
+
+      {activeSection === 'checklist' && (
+        <ChecklistView
+          tasks={workspace.tasks}
+          weddingDate={wedding.weddingDate}
+          canEdit={canEdit}
+          onSaveTask={(id, data) => mutateSub<TaskItem>('tasks', 'tasks', id, data)}
+          onDeleteTask={(id) => removeSub<TaskItem>('tasks', 'tasks', id)}
+        />
+      )}
+
+      {activeSection === 'ceremonies' && (
+        <CeremoniesView
+          ceremonies={workspace.ceremonies}
+          venueName={wedding.venueName}
+          canEdit={canEdit}
+          onSaveCeremony={(id, data) => mutateSub<CeremonyItem>('ceremonies', 'ceremonies', id, data)}
+          onDeleteCeremony={(id) => removeSub<CeremonyItem>('ceremonies', 'ceremonies', id)}
+          onReorderCeremonies={async (orderedIds) => {
+            for (let idx = 0; idx < orderedIds.length; idx += 1) {
+              const c = workspace.ceremonies.find((x) => x.id === orderedIds[idx]);
+              if (c && c.order !== idx) {
+                await mutateSub<CeremonyItem>('ceremonies', 'ceremonies', c.id, {
+                  type: c.type,
+                  title: c.title,
+                  enabled: c.enabled ?? true,
+                  timeStart: c.timeStart,
+                  timeEnd: c.timeEnd,
+                  location: c.location,
+                  gateEnvelopeCount: c.gateEnvelopeCount ?? 0,
+                  steps: c.steps,
+                  itemsToPrepare: c.itemsToPrepare,
+                  participants: c.participants,
+                  sinsodItems: c.sinsodItems,
+                  elderGifts: c.elderGifts ?? [],
+                  notes: c.notes,
+                  order: idx,
+                });
+              }
+            }
+          }}
+        />
+      )}
+
+      {activeSection === 'budget' && (
+        <BudgetView
+          totalBudget={wedding.totalBudget}
+          budgetItems={workspace.budgetItems}
+          canEdit={canEdit}
+          onUpdateTotalBudget={async (newBudget) => {
+            if (isLocalAutostart) {
+              setWorkspace((prev) =>
+                prev.wedding ? { ...prev, wedding: { ...prev.wedding, totalBudget: newBudget } } : prev
+              );
+              return;
+            }
+            await updateWeddingSettings(wedding.id, currentUserId, { totalBudget: newBudget });
+          }}
+          onSaveItem={(id, data) => mutateSub<BudgetItem>('budgetItems', 'budgetItems', id, data)}
+          onDeleteItem={(id) => removeSub<BudgetItem>('budgetItems', 'budgetItems', id)}
+        />
+      )}
+
+      {activeSection === 'guests' && (
+        <GuestsView
+          weddingId={wedding.id}
+          guests={workspace.guests}
+          tables={workspace.tables}
+          rsvps={workspace.rsvps}
+          ceremonyOptions={ceremonyLabelsForGuests}
+          canEdit={canEdit}
+          onSaveGuest={(id, data) => mutateSub<GuestItem>('guests', 'guests', id, data)}
+          onDeleteGuest={(id) => removeSub<GuestItem>('guests', 'guests', id)}
+          onBatchAddGuests={async (rows) => {
+            if (isLocalAutostart) {
+              setWorkspace((prev) => ({
+                ...prev,
+                guests: [...prev.guests, ...rows.map((r) => ({ ...r, id: generateSecureId(10) }))],
+              }));
+              return;
+            }
+            await batchAddGuests(wedding.id, rows);
+          }}
+          onSaveTable={(id, data) => mutateSub<SeatingTable>('tables', 'tables', id, data)}
+          onDeleteTable={(id) => removeSub<SeatingTable>('tables', 'tables', id)}
+          onImportRsvp={async (rsvp) => {
+            await mutateSub<GuestItem>('guests', 'guests', null, {
+              name: rsvp.guestName,
+              nickname: '',
+              familyName: rsvp.familyName || '',
+              group: 'RSVP ออนไลน์',
+              side: 'รวม',
+              tier: 'primary',
+              phone: rsvp.phone,
+              mailingAddress: '',
+              companions: rsvp.companions,
+              childrenCount: rsvp.childrenCount || 0,
+              dietaryRestrictions: rsvp.dietaryRestrictions,
+              invitationStatus: 'delivered',
+              rsvpStatus: rsvp.attendance,
+              attendingCeremonies: rsvp.attendingCeremonies || [],
+              tableId: '',
+              envelopeAmount: 0,
+              giftDescription: '',
+              thankYouSent: false,
+              notes: [rsvp.familyMembersText ? `สมาชิก: ${rsvp.familyMembersText}` : '', rsvp.message]
+                .filter(Boolean)
+                .join(' · '),
+            });
+            if (isLocalAutostart) {
+              setWorkspace((prev) => ({
+                ...prev,
+                rsvps: prev.rsvps.map((r) => (r.id === rsvp.id ? { ...r, importedToGuests: true } : r)),
+              }));
+            } else {
+              await markRsvpImported(wedding.id, rsvp.id);
+            }
+          }}
+          onDeleteRsvp={async (rsvpId) => {
+            if (isLocalAutostart) {
+              setWorkspace((prev) => ({
+                ...prev,
+                rsvps: prev.rsvps.filter((r) => r.id !== rsvpId),
+              }));
+              return;
+            }
+            await deletePublicRsvp(wedding.id, rsvpId);
+          }}
+          onAutoAssignSeating={async () => {
+            const assignments = computeAutoSeatingAssignments(workspace.guests, workspace.tables);
+            for (const a of assignments) {
+              const g = workspace.guests.find((x) => x.id === a.guestId);
+              if (!g) continue;
+              await mutateSub<GuestItem>('guests', 'guests', g.id, {
+                name: g.name,
+                nickname: g.nickname,
+                familyName: g.familyName || '',
+                group: g.group,
+                side: g.side,
+                tier: g.tier || 'primary',
+                phone: g.phone,
+                mailingAddress: g.mailingAddress || '',
+                companions: g.companions,
+                childrenCount: g.childrenCount || 0,
+                dietaryRestrictions: g.dietaryRestrictions,
+                invitationStatus: g.invitationStatus,
+                rsvpStatus: g.rsvpStatus,
+                attendingCeremonies: g.attendingCeremonies || [],
+                tableId: a.tableId,
+                envelopeAmount: g.envelopeAmount,
+                giftDescription: g.giftDescription,
+                thankYouSent: g.thankYouSent,
+                notes: g.notes,
+              });
+            }
+            return assignments.length;
+          }}
+          onMergeDuplicateGroup={async (group) => {
+            if (group.length < 2) return;
+            const [primary, ...rest] = group;
+            const mergedCompanions = Math.max(primary.companions, ...rest.map((r) => r.companions));
+            const mergedChildren = Math.max(primary.childrenCount || 0, ...rest.map((r) => r.childrenCount || 0));
+            const mergedEnvelope = group.reduce((s, r) => s + (r.envelopeAmount || 0), 0);
+            const mergedNotes = Array.from(new Set(group.map((r) => r.notes.trim()).filter(Boolean))).join(' / ');
+            await mutateSub<GuestItem>('guests', 'guests', primary.id, {
+              name: primary.name,
+              nickname: primary.nickname || rest.find((r) => r.nickname)?.nickname || '',
+              familyName: primary.familyName || rest.find((r) => r.familyName)?.familyName || '',
+              group: primary.group,
+              side: primary.side,
+              tier: primary.tier || 'primary',
+              phone: primary.phone || rest.find((r) => r.phone)?.phone || '',
+              mailingAddress: primary.mailingAddress || rest.find((r) => r.mailingAddress)?.mailingAddress || '',
+              companions: mergedCompanions,
+              childrenCount: mergedChildren,
+              dietaryRestrictions:
+                primary.dietaryRestrictions || rest.find((r) => r.dietaryRestrictions)?.dietaryRestrictions || '',
+              invitationStatus: primary.invitationStatus,
+              rsvpStatus:
+                group.some((r) => r.rsvpStatus === 'attending')
+                  ? 'attending'
+                  : primary.rsvpStatus,
+              attendingCeremonies: Array.from(
+                new Set(group.flatMap((r) => r.attendingCeremonies || []))
+              ).slice(0, 12),
+              tableId: primary.tableId || rest.find((r) => r.tableId)?.tableId || '',
+              envelopeAmount: mergedEnvelope,
+              giftDescription: primary.giftDescription || rest.find((r) => r.giftDescription)?.giftDescription || '',
+              thankYouSent: group.some((r) => r.thankYouSent),
+              notes: mergedNotes.slice(0, 1000),
+            });
+            for (const dup of rest) {
+              await removeSub<GuestItem>('guests', 'guests', dup.id);
+            }
+          }}
+        />
+      )}
+
+      {activeSection === 'invitation' && (
+        <InvitationEditorView
+          wedding={wedding}
+          invitation={workspace.invitation}
+          guestbook={workspace.guestbook}
+          canEdit={canEdit}
+          onOpenPublicPreview={() => setPreviewingPublic(true)}
+          onSaveInvitation={async (data) => {
+            if (isLocalAutostart) {
+              setWorkspace((prev) => ({
+                ...prev,
+                invitation: { weddingId: wedding.id, ...data },
+              }));
+              return;
+            }
+            await savePublicInvitation(wedding.id, data);
+          }}
+          onDeleteGuestbookWish={async (wishId) => {
+            if (isLocalAutostart) {
+              setWorkspace((prev) => ({
+                ...prev,
+                guestbook: prev.guestbook.filter((w) => w.id !== wishId),
+              }));
+              return;
+            }
+            await deleteGuestbookWish(wedding.id, wishId);
+          }}
+        />
+      )}
+
+      {activeSection === 'vendors' && (
+        <VendorsView
+          vendors={workspace.vendors}
+          canEdit={canEdit}
+          onSaveVendor={(id, data) => mutateSub<VendorItem>('vendors', 'vendors', id, data)}
+          onDeleteVendor={(id) => removeSub<VendorItem>('vendors', 'vendors', id)}
+        />
+      )}
+
+      {activeSection === 'wedding-day' && (
+        <WeddingDayView
+          scheduleItems={workspace.scheduleItems}
+          dayOps={workspace.dayOps}
+          canEdit={canEdit}
+          onSaveSchedule={(id, data) =>
+            mutateSub<ScheduleItem>('scheduleItems', 'scheduleItems', id, data)
+          }
+          onDeleteSchedule={(id) => removeSub<ScheduleItem>('scheduleItems', 'scheduleItems', id)}
+          onSaveDayOp={(id, data) => mutateSub<DayOpItem>('dayOps', 'dayOps', id, data)}
+          onDeleteDayOp={(id) => removeSub<DayOpItem>('dayOps', 'dayOps', id)}
+        />
+      )}
+
+      {activeSection === 'registration' && (
+        <RegistrationView
+          wedding={wedding}
+          registrationItems={workspace.postItems.filter((p) => p.kind === 'registration')}
+          canEdit={canEdit}
+          onChangeNationality={async (nat) => {
+            if (isLocalAutostart) {
+              setWorkspace((prev) =>
+                prev.wedding ? { ...prev, wedding: { ...prev.wedding, spouseNationality: nat } } : prev
+              );
+              return;
+            }
+            await updateWeddingSettings(wedding.id, currentUserId, { spouseNationality: nat });
+          }}
+          onSaveItem={(id, data) => mutateSub<PostWeddingItem>('postItems', 'postItems', id, data)}
+          onDeleteItem={(id) => removeSub<PostWeddingItem>('postItems', 'postItems', id)}
+        />
+      )}
+
+      {activeSection === 'post-wedding' && (
+        <PostWeddingView
+          wedding={wedding}
+          postItems={workspace.postItems}
+          tasks={workspace.tasks}
+          budgetItems={workspace.budgetItems}
+          guests={workspace.guests}
+          tables={workspace.tables}
+          scheduleItems={workspace.scheduleItems}
+          canEdit={canEdit}
+          onSavePostItem={(id, data) => mutateSub<PostWeddingItem>('postItems', 'postItems', id, data)}
+          onDeletePostItem={(id) => removeSub<PostWeddingItem>('postItems', 'postItems', id)}
+        />
+      )}
+
+      {activeSection === 'team' && (
+        <TeamView
+          members={workspace.members}
+          currentUserId={currentUserId}
+          isOwner={isOwner}
+          activeInvites={activeInvites}
+          onCreateInvite={async (role, label) => {
+            if (isLocalAutostart) {
+              setActiveInvites((prev) => [
+                {
+                  id: generateSecureId(12),
+                  weddingId: wedding.id,
+                  ownerId: currentUserId,
+                  coupleNames: wedding.coupleNames,
+                  role,
+                  label: label || (role === 'editor' ? 'ผู้ช่วยแก้ไขงาน' : 'ผู้ดูข้อมูล'),
+                  active: true,
+                },
+                ...prev,
+              ]);
+              return;
+            }
+            const created = await createInviteCode(
+              wedding.id,
+              currentUserId,
+              wedding.coupleNames,
+              role,
+              label
+            );
+            setActiveInvites((prev) => [created, ...prev]);
+          }}
+          onRevokeInvite={async (code) => {
+            if (!isLocalAutostart) await revokeInviteCode(code);
+            setActiveInvites((prev) => prev.filter((i) => i.id !== code));
+          }}
+          onUpdateRole={async (uid, role) => {
+            if (isLocalAutostart) {
+              setWorkspace((prev) => ({
+                ...prev,
+                members: prev.members.map((m) => (m.userId === uid ? { ...m, role } : m)),
+              }));
+              return;
+            }
+            await updateMemberRole(wedding.id, uid, role);
+          }}
+          onRemoveMember={async (uid) => {
+            if (isLocalAutostart) {
+              setWorkspace((prev) => ({
+                ...prev,
+                members: prev.members.filter((m) => m.userId !== uid),
+              }));
+              return;
+            }
+            await removeMember(wedding.id, uid);
+          }}
+        />
+      )}
+
+      {activeSection === 'settings' && (
+        <WeddingSettingsView
+          wedding={wedding}
+          canEdit={canEdit}
+          onOpenNewWedding={() => setShowOnboarding(true)}
+          onSaveSettings={async (updates) => {
+            if (isLocalAutostart) {
+              setWorkspace((prev) =>
+                prev.wedding ? { ...prev, wedding: { ...prev.wedding, ...updates } } : prev
+              );
+              return;
+            }
+            await updateWeddingSettings(wedding.id, currentUserId, updates);
+          }}
+        />
+      )}
+    </AppShell>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <WeddingPlannerApp />
+    </ErrorBoundary>
+  );
+}
