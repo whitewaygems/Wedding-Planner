@@ -5,6 +5,7 @@ import {
   auth,
   completeRedirectSignIn,
   formatAuthError,
+  hasPendingAuthRedirect,
   signInWithGoogle,
   signOutUser,
   testFirestoreConnection,
@@ -348,6 +349,9 @@ function WeddingPlannerApp() {
 
   // Auth & Workspace selection
   const [authReady, setAuthReady] = useState(isLocalAutostart);
+  const [redirectResolving, setRedirectResolving] = useState(
+    () => !isLocalAutostart && hasPendingAuthRedirect()
+  );
   const [user, setUser] = useState<User | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [connectionOffline, setConnectionOffline] = useState(false);
@@ -414,9 +418,22 @@ function WeddingPlannerApp() {
     testFirestoreConnection().then((ok) => {
       if (!ok) setConnectionOffline(true);
     });
-    completeRedirectSignIn().catch((err) => {
-      setAuthError(formatAuthError(err));
-    });
+    const redirectSafetyTimer = window.setTimeout(() => {
+      setRedirectResolving(false);
+    }, 8000);
+    completeRedirectSignIn()
+      .then((res) => {
+        if (res?.user) {
+          setUser(res.user);
+        }
+      })
+      .catch((err) => {
+        setAuthError(formatAuthError(err));
+      })
+      .finally(() => {
+        window.clearTimeout(redirectSafetyTimer);
+        setRedirectResolving(false);
+      });
     const authSafetyTimer = window.setTimeout(() => {
       setAuthReady(true);
     }, 10000);
@@ -424,8 +441,13 @@ function WeddingPlannerApp() {
       window.clearTimeout(authSafetyTimer);
       setUser(fbUser);
       setAuthReady(true);
+      if (fbUser) {
+        window.clearTimeout(redirectSafetyTimer);
+        setRedirectResolving(false);
+      }
     });
     return () => {
+      window.clearTimeout(redirectSafetyTimer);
       window.clearTimeout(authSafetyTimer);
       unsub();
     };
@@ -885,10 +907,13 @@ function WeddingPlannerApp() {
     );
   }
 
-  if (!authReady) {
+  if (!authReady || redirectResolving) {
     return (
       <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6">
-        <div className="max-w-lg w-full">
+        <div className="max-w-lg w-full space-y-3">
+          {redirectResolving && (
+            <p className="text-sm text-center text-[#6B6058]">กำลังยืนยันการเข้าสู่ระบบ Google...</p>
+          )}
           <LoadingSkeleton rows={3} />
         </div>
       </div>
@@ -898,7 +923,7 @@ function WeddingPlannerApp() {
   if (!isLocalAutostart && !user) {
     return (
       <AuthWelcomeView
-        loading={false}
+        loading={redirectResolving}
         error={authError}
         onSignIn={async () => {
           setAuthError(null);

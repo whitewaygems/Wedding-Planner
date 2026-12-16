@@ -19,9 +19,49 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const NETLIFY_SAME_ORIGIN_AUTH_HOST = 'weddingplannerbyjoi.netlify.app';
-const isSameOriginNetlifyHost =
+export const NETLIFY_SAME_ORIGIN_AUTH_HOST = 'weddingplannerbyjoi.netlify.app';
+export const NETLIFY_CANONICAL_URL = `https://${NETLIFY_SAME_ORIGIN_AUTH_HOST}`;
+const REDIRECT_PENDING_KEY = 'wedding_auth_redirect_pending_v1';
+
+export const isSameOriginNetlifyHost =
   typeof window !== 'undefined' && window.location.hostname === NETLIFY_SAME_ORIGIN_AUTH_HOST;
+
+export function isIosBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isAppleMobile = /iPhone|iPad|iPod/i.test(ua);
+  const isIpadOs = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  return isAppleMobile || isIpadOs;
+}
+
+export function isMobileBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return isIosBrowser() || /Android|Mobile/i.test(navigator.userAgent || '');
+}
+
+export function isStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  const nav = window.navigator as Navigator & { standalone?: boolean };
+  return window.matchMedia?.('(display-mode: standalone)').matches || nav.standalone === true;
+}
+
+export function hasPendingAuthRedirect(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.sessionStorage.getItem(REDIRECT_PENDING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function clearPendingAuthRedirect(): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 const resolvedFirebaseConfig = {
   ...firebaseConfig,
@@ -157,6 +197,9 @@ export function formatAuthError(error: unknown): string {
   const message = errObj?.message || '';
   const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
 
+  if (code === 'auth/missing-initial-state' || message.toLowerCase().includes('missing initial state')) {
+    return `เบราว์เซอร์ปิดกั้นข้อมูลชั่วคราวระหว่างล็อกอิน กรุณาเปิดเว็บหลัก ${NETLIFY_CANONICAL_URL} โดยตรงใน Safari หรือ Chrome (ไม่ใช่โหมดไม่ระบุตัวตนหรือหน้าต่างตัวอย่าง) แล้วลองใหม่อีกครั้ง`;
+  }
   if (code === 'auth/popup-closed-by-user' || message.includes('popup-closed-by-user')) {
     return 'คุณปิดหน้าต่างเข้าสู่ระบบ Google ก่อนดำเนินการเสร็จสิ้น กรุณาลองใหม่อีกครั้ง';
   }
@@ -186,20 +229,42 @@ export function formatAuthError(error: unknown): string {
 }
 
 export async function completeRedirectSignIn() {
-  return getRedirectResult(auth);
+  try {
+    return await getRedirectResult(auth);
+  } finally {
+    clearPendingAuthRedirect();
+  }
 }
 
 export async function signInWithGoogle() {
+  // On mobile/iOS browsers visiting the same-origin Netlify proxy host, use same-tab
+  // signInWithRedirect directly so Safari/Chrome never lose window.opener via COOP or
+  // trigger popup blockers, while keeping sessionStorage strictly first-party.
+  if (isSameOriginNetlifyHost && isMobileBrowser() && !isStandalonePwa()) {
+    try {
+      window.sessionStorage.setItem(REDIRECT_PENDING_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+    await signInWithRedirect(auth, googleProvider);
+    return null;
+  }
+
   try {
     return await signInWithPopup(auth, googleProvider);
   } catch (error) {
     const code = (error as { code?: string } | null)?.code || '';
-    // On the same-origin Netlify proxy host, falling back to redirect when Safari blocks pop-ups
-    // preserves sessionStorage without ITP partitioning errors.
     if (
       isSameOriginNetlifyHost &&
-      (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
+      (code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        code === 'auth/cancelled-popup-request')
     ) {
+      try {
+        window.sessionStorage.setItem(REDIRECT_PENDING_KEY, '1');
+      } catch {
+        // ignore storage errors
+      }
       await signInWithRedirect(auth, googleProvider);
       return null;
     }
@@ -209,6 +274,7 @@ export async function signInWithGoogle() {
 }
 
 export async function signOutUser() {
+  clearPendingAuthRedirect();
   return signOut(auth);
 }
 

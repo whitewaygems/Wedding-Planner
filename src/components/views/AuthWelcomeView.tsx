@@ -1,6 +1,12 @@
 import React, { useState } from 'react';
-import { ArrowRight, CalendarHeart, CheckCircle2, ShieldCheck, Users } from 'lucide-react';
+import { ArrowRight, CalendarHeart, CheckCircle2, ExternalLink, ShieldCheck, Users } from 'lucide-react';
 import { ImageWithFallback, InlineAlert } from '../ui/CommonUI';
+import {
+  isIosBrowser,
+  isSameOriginNetlifyHost,
+  isStandalonePwa,
+  NETLIFY_CANONICAL_URL,
+} from '../../lib/firebase';
 
 const HERO_FLORAL = '/src/assets/images/wedding_hero_floral_1797308234488.jpg';
 
@@ -14,6 +20,8 @@ export function AuthWelcomeView({
   error: string | null;
 }) {
   const [signingIn, setSigningIn] = useState(false);
+  const showIosCanonicalBanner = isIosBrowser() && !isSameOriginNetlifyHost;
+  const showIosStandaloneHint = isIosBrowser() && isStandalonePwa();
 
   const handleGoogleClick = async () => {
     setSigningIn(true);
@@ -52,7 +60,7 @@ export function AuthWelcomeView({
             disabled={loading || signingIn}
             className="px-4 py-2 rounded-xl bg-[#964B5B] text-white text-sm font-medium hover:bg-[#7F3D4B] disabled:opacity-50 transition-colors min-h-[44px] whitespace-nowrap shrink-0"
           >
-            {signingIn ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบด้วย Google'}
+            {signingIn || loading ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบด้วย Google'}
           </button>
         </div>
       </header>
@@ -72,18 +80,46 @@ export function AuthWelcomeView({
                 รวบรวมเช็กลิสต์ตามช่วงเวลา ลำดับพิธีไทย งบประมาณเป็นบาท ผังโต๊ะแขก การ์ดเชิญออนไลน์พร้อม RSVP และคิวงานรายนาที ทำงานร่วมกับคู่รักและทีมผู้ช่วยได้ในที่เดียว
               </p>
 
+              {showIosCanonicalBanner && (
+                <div className="mt-5 rounded-2xl border border-[#E5C992] bg-[#FFFBEB] p-4 space-y-2.5 text-sm text-[#78350F]">
+                  <p className="font-semibold">
+                    ใช้งานบน iPhone / iPad กรุณาเปิดผ่านลิงก์เว็บหลักโดยตรง
+                  </p>
+                  <p className="text-xs leading-relaxed">
+                    Safari บล็อกการล็อกอิน Google ข้ามโดเมนจากลิงก์ตัวอย่าง (missing initial state) กดปุ่มด้านล่างเพื่อเปิดเว็บหลักที่ตั้งค่า Proxy ไว้เรียบร้อยแล้ว
+                  </p>
+                  <a
+                    href={NETLIFY_CANONICAL_URL}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#92400E] text-white text-xs font-medium hover:bg-[#78350F] min-h-[40px]"
+                  >
+                    <span>เปิด {NETLIFY_CANONICAL_URL.replace('https://', '')}</span>
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  </a>
+                </div>
+              )}
+
+              {showIosStandaloneHint && (
+                <div className="mt-4 rounded-2xl border border-[#E6DDD1] bg-white p-3.5 text-xs text-[#5C534C] leading-relaxed">
+                  หากกดล็อกอินจากไอคอนหน้าจอโฮมบน iPhone แล้วติดขัด แนะนำให้เปิด{' '}
+                  <a href={NETLIFY_CANONICAL_URL} className="text-[#964B5B] underline font-medium">
+                    {NETLIFY_CANONICAL_URL.replace('https://', '')}
+                  </a>{' '}
+                  ในแอป Safari โดยตรงแล้วล็อกอินครับ
+                </div>
+              )}
+
               {error && (
                 <div className="mt-5 space-y-2.5">
                   <InlineAlert tone="error" message={error} />
                   <p className="text-xs text-[#6B6058] leading-relaxed">
                     หากใช้งานผ่านหน้าต่างตัวอย่าง (Preview) หรือเบราว์เซอร์บล็อกป๊อปอัป แนะนำให้{' '}
                     <a
-                      href={typeof window !== 'undefined' ? window.location.href : '/'}
+                      href={isSameOriginNetlifyHost ? window.location.href : NETLIFY_CANONICAL_URL}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-[#964B5B] underline font-medium hover:text-[#7F3D4B]"
                     >
-                      เปิดเว็บไซต์นี้ในแท็บใหม่โดยตรง
+                      เปิดเว็บหลักในแท็บใหม่โดยตรง
                     </a>{' '}
                     แล้วกดเข้าสู่ระบบด้วย Google อีกครั้ง
                   </p>
@@ -97,7 +133,9 @@ export function AuthWelcomeView({
                   disabled={loading || signingIn}
                   className="inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#964B5B] text-white text-sm font-medium hover:bg-[#7F3D4B] disabled:opacity-50 transition-colors min-h-[48px] whitespace-nowrap"
                 >
-                  <span>{signingIn ? 'กำลังเชื่อมต่อบัญชี Google...' : 'เริ่มต้นใช้งานด้วย Google'}</span>
+                  <span>
+                    {signingIn || loading ? 'กำลังเชื่อมต่อบัญชี Google...' : 'เริ่มต้นใช้งานด้วย Google'}
+                  </span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
               </div>
