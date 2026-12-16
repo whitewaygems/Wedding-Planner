@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRightLeft,
@@ -57,6 +57,7 @@ export function BudgetView({
   helpers = [],
   ceremonyOptions,
   canEdit,
+  initialTab = 'overview',
   onUpdateWeddingBudgetConfig,
   onSaveItem,
   onDeleteItem,
@@ -70,6 +71,7 @@ export function BudgetView({
   helpers?: HelperItem[];
   ceremonyOptions: string[];
   canEdit: boolean;
+  initialTab?: BudgetSubTab;
   onUpdateWeddingBudgetConfig: (
     updates: Partial<
       Pick<
@@ -97,7 +99,11 @@ export function BudgetView({
   const totalBudget = wedding.totalBudget;
   const { party1Name, party2Name } = useMemo(() => derivePartyNames(wedding), [wedding]);
 
-  const [activeTab, setActiveTab] = useState<BudgetSubTab>('overview');
+  const [activeTab, setActiveTab] = useState<BudgetSubTab>(initialTab);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
   const [catFilter, setCatFilter] = useState<'all' | BudgetCategory>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<BudgetItem | null>(null);

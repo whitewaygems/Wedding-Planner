@@ -7,11 +7,16 @@ import {
   Circle,
   Clock,
   CreditCard,
+  HardDriveDownload,
+  HelpCircle,
   Users,
+  X,
 } from 'lucide-react';
 import {
   BudgetItem,
+  DecisionItem,
   GuestItem,
+  MemberRole,
   NavSection,
   OutboundEnvelopeItem,
   PublicRsvpDoc,
@@ -27,6 +32,8 @@ import {
   isTaskUrgent,
   sortTasksByUrgency,
 } from '../../utils/thaiFormat';
+import { isBackupOverdue } from '../../utils/backupRestore';
+import { summarizeDecisions } from '../../utils/weddingUpgradesV3';
 import { PageHeader } from '../ui/CommonUI';
 
 export function DashboardView({
@@ -36,9 +43,12 @@ export function DashboardView({
   outboundEnvelopes = [],
   guests,
   rsvps,
+  decisions = [],
+  role = 'owner',
   canEdit,
   onNavigate,
   onToggleTaskDone,
+  onDismissBackupReminder,
 }: {
   wedding: WeddingDoc;
   tasks: TaskItem[];
@@ -46,9 +56,12 @@ export function DashboardView({
   outboundEnvelopes?: OutboundEnvelopeItem[];
   guests: GuestItem[];
   rsvps: PublicRsvpDoc[];
+  decisions?: DecisionItem[];
+  role?: MemberRole;
   canEdit: boolean;
   onNavigate: (section: NavSection) => void;
   onToggleTaskDone: (task: TaskItem) => void;
+  onDismissBackupReminder?: () => void;
 }) {
   const daysLeft = wedding.weddingDateTBD ? null : daysUntilDate(wedding.weddingDate);
   const doneCount = tasks.filter((t) => t.status === 'done').length;
@@ -62,6 +75,8 @@ export function DashboardView({
   );
   const guestSummary = computeGuestSummary(guests);
   const newRsvpCount = rsvps.filter((r) => !r.importedToGuests).length;
+  const backupStatus = isBackupOverdue(wedding.lastBackupAt, wedding.backupReminderDismissedAt);
+  const decisionSummary = summarizeDecisions(decisions);
 
   const upcomingTasks = sortTasksByUrgency(
     tasks.filter((t) => t.status !== 'done'),
@@ -89,6 +104,47 @@ export function DashboardView({
           </button>
         }
       />
+
+      {/* Owner-only 7-day Backup Overdue Reminder */}
+      {role === 'owner' && backupStatus.overdue && (
+        <div
+          data-testid="dashboard-backup-reminder"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 rounded-2xl bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]"
+        >
+          <div className="flex items-start gap-3">
+            <HardDriveDownload className="w-5 h-5 mt-0.5 shrink-0" aria-hidden="true" />
+            <div className="text-sm">
+              <p className="font-semibold">
+                {backupStatus.daysSinceBackup === null
+                  ? 'ยังไม่ได้สำรองข้อมูลงานแต่งงานไว้ในเครื่อง'
+                  : `ไม่ได้สำรองข้อมูลมาแล้ว ${backupStatus.daysSinceBackup} วัน`}
+              </p>
+              <p className="text-xs text-[#92400E]/90 mt-0.5">
+                แนะนำให้ดาวน์โหลดไฟล์สำรองเก็บไว้อย่างน้อยสัปดาห์ละ 1 ครั้ง เพื่อป้องกันข้อมูลสูญหาย
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('backup')}
+              className="px-3.5 py-2 rounded-xl bg-[#92400E] text-white text-xs font-medium hover:bg-[#78350F] min-h-[44px] whitespace-nowrap"
+            >
+              สำรองข้อมูลตอนนี้
+            </button>
+            {onDismissBackupReminder && (
+              <button
+                type="button"
+                onClick={onDismissBackupReminder}
+                aria-label="ปิดการเตือนสำรองข้อมูล"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl hover:bg-[#FDE68A]/50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Over-budget Alert */}
       {budgetSummary.isOverBudget && (
@@ -337,6 +393,75 @@ export function DashboardView({
           )}
         </section>
       </div>
+
+      {/* Pending Decisions Summary Card */}
+      <section className="bg-white border border-[#E6DDD1] rounded-2xl p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-[#EFE9DF]">
+          <div className="flex items-start gap-2.5">
+            <HelpCircle className="w-5 h-5 text-[#964B5B] mt-0.5 shrink-0" aria-hidden="true" />
+            <div>
+              <h2 className="font-serif text-lg font-semibold text-[#2C2623]">
+                เรื่องที่ยังไม่ตัดสินใจ
+              </h2>
+              <p className="text-xs text-[#6B6058] mt-0.5">
+                ยังไม่ตัดสินใจ {decisionSummary.openCount} เรื่อง · รอคำตอบ {decisionSummary.waitingCount} เรื่อง
+                {decisionSummary.overdueCount > 0
+                  ? ` · เลยกำหนด ${decisionSummary.overdueCount} เรื่อง`
+                  : ''}
+                {decisionSummary.dueSoonCount > 0
+                  ? ` · ใกล้ครบกำหนด ${decisionSummary.dueSoonCount} เรื่อง`
+                  : ''}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('decisions')}
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#964B5B] hover:text-[#7F3D4B] whitespace-nowrap self-start sm:self-center min-h-[36px]"
+          >
+            จัดการเรื่องรอตัดสินใจ
+            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+
+        {decisionSummary.urgentItems.length === 0 ? (
+          <p className="pt-4 text-sm text-[#6B6058]">
+            {decisionSummary.openCount === 0
+              ? 'ยังไม่มีเรื่องค้างรอตัดสินใจ กด "จัดการเรื่องรอตัดสินใจ" เพื่อบันทึกหัวข้อที่ต้องปรึกษาผู้ใหญ่หรือเปรียบเทียบร้านค้า'
+              : `มีเรื่องรอตัดสินใจทั้งหมด ${decisionSummary.openCount} เรื่อง (ยังไม่มีรายการที่เลยกำหนดหรือครบกำหนดภายใน 7 วัน)`}
+          </p>
+        ) : (
+          <ul className="divide-y divide-[#EFE9DF] pt-1">
+            {decisionSummary.urgentItems.slice(0, 3).map((d) => {
+              const diff = daysUntilDate(d.dueDate);
+              const overdue = diff !== null && diff < 0;
+              return (
+                <li
+                  key={d.id}
+                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-sm"
+                >
+                  <div className="min-w-0">
+                    <p className="font-medium text-[#2C2623] truncate">{d.title}</p>
+                    <p className="text-xs text-[#6B6058]">
+                      หมวด {d.category}
+                      {d.waitingOn ? ` · รอคำตอบจาก ${d.waitingOn}` : ''}
+                    </p>
+                  </div>
+                  <span
+                    className={`text-xs font-semibold shrink-0 ${
+                      overdue ? 'text-[#991B1B]' : 'text-[#92400E]'
+                    }`}
+                  >
+                    {overdue
+                      ? `เลยกำหนด ${Math.abs(diff || 0)} วัน`
+                      : `ครบกำหนดใน ${diff} วัน (${formatThaiDate(d.dueDate)})`}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

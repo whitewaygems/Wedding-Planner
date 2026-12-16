@@ -69,6 +69,7 @@ service cloud.firestore {
           'totalBudget', 'estimatedGuests', 'spouseNationality', 'selectedCeremonies',
           'photoCautionNotes', 'morningTargetTime', 'morningSourceAuspiciousId',
           'morningVendorReadyTime', 'hiddenPostDocCategories',
+          'lastBackupAt', 'backupReminderDismissedAt',
           'ownerId', 'createdAt', 'updatedAt'
         ])
         && isStringBounded(data.coupleNames, 1, 160)
@@ -91,6 +92,8 @@ service cloud.firestore {
         && (!('morningSourceAuspiciousId' in data) || isStringBounded(data.morningSourceAuspiciousId, 0, 128))
         && (!('morningVendorReadyTime' in data) || isStringBounded(data.morningVendorReadyTime, 0, 16))
         && (!('hiddenPostDocCategories' in data) || (isBoundedList(data.hiddenPostDocCategories, 15) && (data.hiddenPostDocCategories.size() == 0 || data.hiddenPostDocCategories[0] is string)))
+        && (!('lastBackupAt' in data) || isStringBounded(data.lastBackupAt, 0, 64))
+        && (!('backupReminderDismissedAt' in data) || isStringBounded(data.backupReminderDismissedAt, 0, 64))
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -533,6 +536,110 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidDecision(data) {
+      return data.keys().hasAll([
+          'title', 'description', 'category', 'waitingOn', 'owner', 'dueDate', 'priority',
+          'impacts', 'options', 'status', 'resolutionSummary', 'decidedDate', 'decidedBy',
+          'followUpCreatedRef', 'updates', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'description', 'category', 'waitingOn', 'owner', 'dueDate', 'priority',
+          'impacts', 'options', 'status', 'resolutionSummary', 'decidedDate', 'decidedBy',
+          'followUpCreatedRef', 'updates', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.title, 1, 200)
+        && isStringBounded(data.description, 0, 1500)
+        && data.category in ['สถานที่', 'อาหาร', 'สินสอด', 'พิธี', 'แขก', 'ผู้ให้บริการ', 'อื่น ๆ']
+        && isStringBounded(data.waitingOn, 0, 120)
+        && isStringBounded(data.owner, 0, 120)
+        && isStringBounded(data.dueDate, 0, 32)
+        && data.priority in ['low', 'medium', 'high']
+        && isBoundedList(data.impacts, 5)
+        && (data.impacts.size() == 0 || data.impacts[0] is string)
+        && isBoundedList(data.options, 12)
+        && (data.options.size() == 0 || data.options[0] is map)
+        && data.status in ['not_started', 'waiting', 'decided', 'cancelled']
+        && isStringBounded(data.resolutionSummary, 0, 1000)
+        && isStringBounded(data.decidedDate, 0, 32)
+        && isStringBounded(data.decidedBy, 0, 120)
+        && isStringBounded(data.followUpCreatedRef, 0, 200)
+        && isBoundedList(data.updates, 30)
+        && (data.updates.size() == 0 || data.updates[0] is map)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEmergencyKitItem(data) {
+      return data.keys().hasAll(['category', 'name', 'prepared', 'holder', 'notes', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['category', 'name', 'prepared', 'holder', 'notes', 'order', 'createdAt', 'updatedAt'])
+        && isStringBounded(data.category, 1, 80)
+        && isStringBounded(data.name, 1, 160)
+        && data.prepared is bool
+        && isStringBounded(data.holder, 0, 120)
+        && isStringBounded(data.notes, 0, 500)
+        && isNonNegNumber(data.order, 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGiftTracker(data) {
+      return data.keys().hasAll([
+          'kind', 'name', 'vendorName', 'orderDate', 'expectedReceiveDate', 'orderedQty',
+          'unitPrice', 'receivedQty', 'distributedQty', 'countBasis', 'notes', 'budgetSyncedId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'kind', 'name', 'vendorName', 'orderDate', 'expectedReceiveDate', 'orderedQty',
+          'unitPrice', 'receivedQty', 'distributedQty', 'countBasis', 'notes', 'budgetSyncedId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.kind in ['invitation_card', 'favor', 'souvenir']
+        && isStringBounded(data.name, 1, 160)
+        && isStringBounded(data.vendorName, 0, 160)
+        && isStringBounded(data.orderDate, 0, 32)
+        && isStringBounded(data.expectedReceiveDate, 0, 32)
+        && isNonNegNumber(data.orderedQty, 100000)
+        && isNonNegNumber(data.unitPrice, 10000000)
+        && isNonNegNumber(data.receivedQty, 100000)
+        && isNonNegNumber(data.distributedQty, 100000)
+        && data.countBasis in ['families', 'heads_attending', 'heads_all', 'guests_primary']
+        && isStringBounded(data.notes, 0, 1000)
+        && isStringBounded(data.budgetSyncedId, 0, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'actorUid', 'actorName', 'actorEmail', 'category', 'collectionName', 'entityId',
+          'entityLabel', 'action', 'changes', 'beforeSnapshot', 'afterSnapshot',
+          'revertedFromLogId', 'createdAtMs', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'actorUid', 'actorName', 'actorEmail', 'category', 'collectionName', 'entityId',
+          'entityLabel', 'action', 'changes', 'beforeSnapshot', 'afterSnapshot',
+          'revertedFromLogId', 'createdAtMs', 'createdAt'
+        ])
+        && isValidId(data.actorUid)
+        && isStringBounded(data.actorName, 1, 120)
+        && isStringBounded(data.actorEmail, 0, 200)
+        && data.category in [
+          'budget', 'outbound-envelopes', 'guests', 'guest-envelopes', 'vendors',
+          'auspicious', 'decisions', 'members', 'gifts-cards', 'emergency-kit', 'backup-restore'
+        ]
+        && isStringBounded(data.collectionName, 1, 64)
+        && isStringBounded(data.entityId, 1, 128)
+        && isStringBounded(data.entityLabel, 1, 200)
+        && data.action in ['create', 'update', 'delete', 'revert']
+        && isBoundedList(data.changes, 40)
+        && (data.changes.size() == 0 || data.changes[0] is map)
+        && (data.beforeSnapshot == null || (data.beforeSnapshot is map && data.beforeSnapshot.size() <= 40))
+        && (data.afterSnapshot == null || (data.afterSnapshot is map && data.afterSnapshot.size() <= 40))
+        && isStringBounded(data.revertedFromLogId, 0, 128)
+        && isNonNegNumber(data.createdAtMs, 9999999999999)
+        && data.createdAt is timestamp;
+    }
+
     function isValidPublicInvitation(data) {
       return data.keys().hasAll([
           'weddingId', 'theme', 'coupleNames', 'coupleNamesEn', 'saveTheDateHeadline', 'saveTheDateHeadlineEn',
@@ -707,7 +814,8 @@ service cloud.firestore {
           'weddingDate', 'weddingDateTBD', 'venueName', 'venueAddress',
           'totalBudget', 'estimatedGuests', 'spouseNationality', 'selectedCeremonies',
           'photoCautionNotes', 'morningTargetTime', 'morningSourceAuspiciousId',
-          'morningVendorReadyTime', 'hiddenPostDocCategories', 'updatedAt'
+          'morningVendorReadyTime', 'hiddenPostDocCategories',
+          'lastBackupAt', 'backupReminderDismissedAt', 'updatedAt'
         ]);
       allow delete: if isValidId(weddingId) && isWeddingOwner(weddingId);
 
@@ -1141,6 +1249,89 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'category', 'title', 'ownerParty', 'agency', 'requiredDocsText',
             'dueDate', 'status', 'officialUrl', 'notes', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
+      }
+
+      // Feature V3 #2: Audit Logs (Strictly Append-Only; Owner & Editor read/create ONLY; NO viewer, NO public, NO update/delete)
+      match /auditLogs/{logId} {
+        allow get: if isValidId(weddingId) && isValidId(logId) && canEditWedding(weddingId);
+        allow list: if isValidId(weddingId) && canEditWedding(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(logId)
+          && canEditWedding(weddingId)
+          && isValidAuditLog(incoming())
+          && incoming().actorUid == request.auth.uid
+          && incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // Feature V3 #3: Pending Decisions (Strictly Private to Wedding Members)
+      match /decisions/{decisionId} {
+        allow get: if isValidId(weddingId) && isValidId(decisionId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(decisionId)
+          && isValidDecision(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(decisionId)
+          && isValidDecision(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'category', 'waitingOn', 'owner', 'dueDate', 'priority',
+            'impacts', 'options', 'status', 'resolutionSummary', 'decidedDate', 'decidedBy',
+            'followUpCreatedRef', 'updates', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(decisionId) && canEditWedding(weddingId);
+      }
+
+      // Feature V3 #4: Wedding Day Emergency Kit (Strictly Private to Wedding Members)
+      match /emergencyKitItems/{itemId} {
+        allow get: if isValidId(weddingId) && isValidId(itemId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidEmergencyKitItem(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidEmergencyKitItem(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'name', 'prepared', 'holder', 'notes', 'order', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
+      }
+
+      // Feature V3 #6: Invitations & Favors Inventory Tracker (Strictly Private to Wedding Members)
+      match /giftTrackers/{itemId} {
+        allow get: if isValidId(weddingId) && isValidId(itemId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidGiftTracker(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(itemId)
+          && isValidGiftTracker(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'kind', 'name', 'vendorName', 'orderDate', 'expectedReceiveDate', 'orderedQty',
+            'unitPrice', 'receivedQty', 'distributedQty', 'countBasis', 'notes', 'budgetSyncedId', 'updatedAt'
           ]);
         allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
       }

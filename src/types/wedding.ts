@@ -53,17 +53,22 @@ export type NavSection =
   | 'checklist'
   | 'ceremonies'
   | 'auspicious'
+  | 'decisions'
   | 'budget'
   | 'guests'
+  | 'gifts-cards'
   | 'helpers'
   | 'travel-lodging'
   | 'shot-list'
   | 'morning-prep'
+  | 'emergency-kit'
   | 'invitation'
   | 'vendors'
   | 'wedding-day'
   | 'registration'
   | 'post-wedding'
+  | 'audit-log'
+  | 'backup'
   | 'team'
   | 'settings';
 
@@ -95,6 +100,129 @@ export type PostDocCategory =
   | 'ยานพาหนะ'
   | 'ที่อยู่อาศัย/สัญญาเช่า'
   | 'บัญชีออนไลน์';
+
+export type FontScale = 'sm' | 'md' | 'lg' | 'xl';
+
+export type DecisionCategory =
+  | 'สถานที่'
+  | 'อาหาร'
+  | 'สินสอด'
+  | 'พิธี'
+  | 'แขก'
+  | 'ผู้ให้บริการ'
+  | 'อื่น ๆ';
+
+export type DecisionStatus = 'not_started' | 'waiting' | 'decided' | 'cancelled';
+export type DecisionImpact = 'งบ' | 'วันงาน' | 'รายชื่อแขก';
+
+export interface DecisionOption {
+  id: string;
+  name: string;
+  pros: string;
+  cons: string;
+  estimatedCost: number;
+  link: string;
+}
+
+export interface DecisionUpdateEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  note: string;
+}
+
+export interface DecisionItem {
+  id: string;
+  title: string;
+  description: string;
+  category: DecisionCategory;
+  waitingOn: string;
+  owner: string;
+  dueDate: string; // YYYY-MM-DD or ''
+  priority: TaskPriority;
+  impacts: DecisionImpact[];
+  options: DecisionOption[];
+  status: DecisionStatus;
+  resolutionSummary: string;
+  decidedDate: string; // YYYY-MM-DD or ''
+  decidedBy: string;
+  followUpCreatedRef: string;
+  updates: DecisionUpdateEntry[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface EmergencyKitItem {
+  id: string;
+  category: string;
+  name: string;
+  prepared: boolean;
+  holder: string;
+  notes: string;
+  order: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type GiftTrackerKind = 'invitation_card' | 'favor' | 'souvenir';
+export type GiftCountBasis = 'families' | 'heads_attending' | 'heads_all' | 'guests_primary';
+
+export interface GiftTrackerItem {
+  id: string;
+  kind: GiftTrackerKind;
+  name: string;
+  vendorName: string;
+  orderDate: string;
+  expectedReceiveDate: string;
+  orderedQty: number;
+  unitPrice: number;
+  receivedQty: number;
+  distributedQty: number;
+  countBasis: GiftCountBasis;
+  notes: string;
+  budgetSyncedId: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type AuditCategory =
+  | 'budget'
+  | 'outbound-envelopes'
+  | 'guests'
+  | 'guest-envelopes'
+  | 'vendors'
+  | 'auspicious'
+  | 'decisions'
+  | 'members'
+  | 'gifts-cards'
+  | 'emergency-kit'
+  | 'backup-restore';
+
+export type AuditAction = 'create' | 'update' | 'delete' | 'revert';
+
+export interface AuditFieldChange {
+  field: string;
+  label: string;
+  before: string;
+  after: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  actorUid: string;
+  actorName: string;
+  actorEmail: string;
+  category: AuditCategory;
+  collectionName: string;
+  entityId: string;
+  entityLabel: string;
+  action: AuditAction;
+  changes: AuditFieldChange[];
+  beforeSnapshot: Record<string, unknown> | null;
+  afterSnapshot: Record<string, unknown> | null;
+  revertedFromLogId: string;
+  createdAtMs: number;
+  createdAt?: unknown;
+}
 
 export interface CateringExtraCost {
   id: string;
@@ -146,6 +274,8 @@ export interface WeddingDoc {
   morningSourceAuspiciousId?: string;
   morningVendorReadyTime?: string; // HH:MM
   hiddenPostDocCategories?: string[];
+  lastBackupAt?: string; // ISO string
+  backupReminderDismissedAt?: string; // ISO string
   ownerId: string;
   createdAt?: unknown;
   updatedAt?: unknown;

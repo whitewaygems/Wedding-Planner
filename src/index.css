@@ -11,6 +11,23 @@
     background-color: #FAF7F2;
     color: #2C2623;
     scroll-behavior: smooth;
+    font-size: 100%;
+  }
+
+  html[data-font-scale="sm"] {
+    font-size: 92%;
+  }
+
+  html[data-font-scale="md"] {
+    font-size: 100%;
+  }
+
+  html[data-font-scale="lg"] {
+    font-size: 112%;
+  }
+
+  html[data-font-scale="xl"] {
+    font-size: 124%;
   }
 
   h1, h2, .font-display {
@@ -71,5 +88,13 @@
   .print-break-inside-avoid {
     break-inside: avoid;
     page-break-inside: avoid;
+  }
+
+  body.printing-wedding-day-pack .app-screen-shell {
+    display: none !important;
+  }
+
+  body.printing-wedding-day-pack .wedding-day-print-pack {
+    display: block !important;
   }
 }

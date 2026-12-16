@@ -2,23 +2,31 @@ import {
   collection,
   deleteDoc,
   doc,
+  DocumentData,
   getDoc,
   getDocs,
   limit,
   onSnapshot,
+  orderBy,
   query,
+  QueryDocumentSnapshot,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
+  AuditLogItem,
   AuspiciousItem,
   BudgetItem,
   CeremonyItem,
   DayOpItem,
+  DecisionItem,
+  EmergencyKitItem,
   FIELD_LIMITS,
+  GiftTrackerItem,
   GuestbookWishDoc,
   GuestItem,
   HelperItem,
@@ -42,6 +50,12 @@ import {
   WeddingDoc,
   WeddingMember,
 } from '../types/wedding';
+import {
+  BACKUP_COLLECTION_META,
+  BackupCollectionKey,
+  RestoreMode,
+  WeddingBackupPayload,
+} from '../utils/backupRestore';
 import {
   generateInitialBudgetItems,
   generateInitialCeremonies,
@@ -341,6 +355,8 @@ export async function updateWeddingSettings(
       | 'morningSourceAuspiciousId'
       | 'morningVendorReadyTime'
       | 'hiddenPostDocCategories'
+      | 'lastBackupAt'
+      | 'backupReminderDismissedAt'
     >
   >
 ): Promise<void> {
@@ -424,6 +440,215 @@ export async function deleteSubItem(
     await deleteDoc(doc(db, 'weddings', weddingId, subcollection, itemId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function upsertSubItemWithId<T extends Record<string, unknown>>(
+  weddingId: string,
+  subcollection: string,
+  itemId: string,
+  data: T
+): Promise<string> {
+  const path = `weddings/${weddingId}/${subcollection}/${itemId}`;
+  try {
+    await setDoc(
+      doc(db, 'weddings', weddingId, subcollection, itemId),
+      {
+        ...data,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    return itemId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function appendAuditLog(
+  weddingId: string,
+  draft: Omit<AuditLogItem, 'id' | 'createdAt'>
+): Promise<string> {
+  const id = generateSecureId(18);
+  const path = `weddings/${weddingId}/auditLogs/${id}`;
+  try {
+    await setDoc(doc(db, 'weddings', weddingId, 'auditLogs', id), {
+      ...draft,
+      createdAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    // Log silently without breaking the user's primary save action
+    console.warn('Audit log write warning:', path, error);
+    return '';
+  }
+}
+
+export interface AuditLogsPageResult {
+  items: AuditLogItem[];
+  lastDoc: QueryDocumentSnapshot<DocumentData> | null;
+  hasMore: boolean;
+}
+
+export async function fetchAuditLogsPage(
+  weddingId: string,
+  pageSize = 25,
+  cursorDoc: QueryDocumentSnapshot<DocumentData> | null = null
+): Promise<AuditLogsPageResult> {
+  const path = `weddings/${weddingId}/auditLogs`;
+  try {
+    const colRef = collection(db, 'weddings', weddingId, 'auditLogs');
+    const q = cursorDoc
+      ? query(colRef, orderBy('createdAtMs', 'desc'), startAfter(cursorDoc), limit(pageSize))
+      : query(colRef, orderBy('createdAtMs', 'desc'), limit(pageSize));
+    const snap = await getDocs(q);
+    const items = snap.docs.map(
+      (d) => ({ id: d.id, ...(d.data() as Omit<AuditLogItem, 'id'>) }) as AuditLogItem
+    );
+    return {
+      items,
+      lastDoc: snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : null,
+      hasMore: snap.docs.length === pageSize,
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export interface RestoreExecutionResult {
+  succeeded: number;
+  failed: number;
+  errors: string[];
+  rolledBack: boolean;
+}
+
+interface PendingRestoreOp {
+  type: 'set' | 'delete';
+  subcollection: BackupCollectionKey;
+  id: string;
+  data?: Record<string, unknown>;
+}
+
+export async function restoreWorkspaceFromBackup(
+  weddingId: string,
+  userId: string,
+  currentState: WorkspaceState,
+  payload: WeddingBackupPayload,
+  mode: RestoreMode
+): Promise<RestoreExecutionResult> {
+  const ops: PendingRestoreOp[] = [];
+  const errors: string[] = [];
+
+  for (const meta of BACKUP_COLLECTION_META) {
+    const key = meta.key;
+    const incomingList = (payload.collections[key] || []) as unknown as ({ id: string } & Record<string, unknown>)[];
+    const incomingIds = new Set(incomingList.map((i) => i.id));
+
+    if (mode === 'replace') {
+      const existingList = (currentState[key] || []) as { id: string }[];
+      for (const existing of existingList) {
+        if (!incomingIds.has(existing.id)) {
+          ops.push({ type: 'delete', subcollection: key, id: existing.id });
+        }
+      }
+    }
+
+    for (const item of incomingList) {
+      const { id, ...rest } = item;
+      ops.push({ type: 'set', subcollection: key, id, data: rest });
+    }
+  }
+
+  // Track committed batches so we can roll back if a later batch fails midway
+  const committedOps: PendingRestoreOp[] = [];
+  let succeeded = 0;
+  let failed = 0;
+  const CHUNK_SIZE = 150;
+
+  try {
+    // Step 1: Update wedding settings first
+    await updateWeddingSettings(weddingId, userId, {
+      ...payload.wedding,
+    });
+
+    // Step 2: Update public invitation if present
+    if (payload.publicInvitation) {
+      await savePublicInvitation(weddingId, payload.publicInvitation);
+    }
+
+    // Step 3: Apply collection operations in batches
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const chunk = ops.slice(i, i + CHUNK_SIZE);
+      const batch = writeBatch(db);
+      const now = serverTimestamp();
+
+      for (const op of chunk) {
+        const ref = doc(db, 'weddings', weddingId, op.subcollection, op.id);
+        if (op.type === 'delete') {
+          batch.delete(ref);
+        } else {
+          batch.set(ref, {
+            ...(op.data || {}),
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+      }
+
+      await batch.commit();
+      committedOps.push(...chunk);
+      succeeded += chunk.length;
+    }
+
+    return { succeeded, failed: 0, errors: [], rolledBack: false };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    errors.push(`เกิดข้อผิดพลาดระหว่างบันทึกข้อมูลกู้คืน: ${msg}`);
+    failed = Math.max(1, ops.length - committedOps.length);
+
+    // Roll back previously committed operations using currentState snapshot
+    let rolledBack = false;
+    try {
+      if (currentState.wedding) {
+        const {
+          id: _id,
+          ownerId: _ownerId,
+          createdAt: _c,
+          updatedAt: _u,
+          ...origWedding
+        } = currentState.wedding;
+        await updateWeddingSettings(weddingId, userId, origWedding);
+      }
+      if (currentState.invitation) {
+        const { weddingId: _wid, updatedAt: _iu, ...origInv } = currentState.invitation;
+        await savePublicInvitation(weddingId, origInv);
+      }
+      for (let i = 0; i < committedOps.length; i += CHUNK_SIZE) {
+        const chunk = committedOps.slice(i, i + CHUNK_SIZE);
+        const rbBatch = writeBatch(db);
+        const now = serverTimestamp();
+        for (const op of chunk) {
+          const ref = doc(db, 'weddings', weddingId, op.subcollection, op.id);
+          const origList = (currentState[op.subcollection] || []) as unknown as ({ id: string } & Record<string, unknown>)[];
+          const origDoc = origList.find((x) => x.id === op.id);
+          if (origDoc) {
+            const { id: _oid, createdAt: _oc, updatedAt: _ou, ...origData } = origDoc;
+            rbBatch.set(ref, { ...origData, createdAt: now, updatedAt: now });
+          } else {
+            rbBatch.delete(ref);
+          }
+        }
+        await rbBatch.commit();
+      }
+      rolledBack = true;
+    } catch (rbErr) {
+      errors.push(
+        `ไม่สามารถย้อนกลับบางส่วนได้อัตโนมัติ: ${rbErr instanceof Error ? rbErr.message : String(rbErr)} (กรุณาใช้ไฟล์สำรองอัตโนมัติที่ดาวน์โหลดไว้ก่อนกู้คืน)`
+      );
+    }
+
+    return { succeeded: rolledBack ? 0 : succeeded, failed, errors, rolledBack };
   }
 }
 
@@ -662,15 +887,26 @@ export async function deletePublicRsvp(weddingId: string, rsvpId: string): Promi
   }
 }
 
+export interface SnapshotSyncMeta {
+  fromCache: boolean;
+  hasPendingWrites: boolean;
+}
+
 export function subscribeWeddingDoc(
   weddingId: string,
   onData: (wedding: WeddingDoc | null) => void,
-  onError: (err: unknown) => void
+  onError: (err: unknown) => void,
+  onMeta?: (meta: SnapshotSyncMeta) => void
 ) {
   const path = `weddings/${weddingId}`;
   return onSnapshot(
     doc(db, 'weddings', weddingId),
+    { includeMetadataChanges: true },
     (snap) => {
+      onMeta?.({
+        fromCache: snap.metadata.fromCache,
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+      });
       if (!snap.exists()) {
         onData(null);
         return;
@@ -692,11 +928,17 @@ export function subscribeSubcollection<T extends { id: string }>(
   path: string,
   maxDocs: number,
   onData: (items: T[]) => void,
-  onError: (err: unknown) => void
+  onError: (err: unknown) => void,
+  onMeta?: (meta: SnapshotSyncMeta) => void
 ) {
   return onSnapshot(
     query(collection(db, path), limit(maxDocs)),
+    { includeMetadataChanges: true },
     (snap) => {
+      onMeta?.({
+        fromCache: snap.metadata.fromCache,
+        hasPendingWrites: snap.metadata.hasPendingWrites,
+      });
       onData(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) }) as T));
     },
     (err) => {
@@ -752,6 +994,9 @@ export type WorkspaceState = {
   scheduleItems: ScheduleItem[];
   dayOps: DayOpItem[];
   postItems: PostWeddingItem[];
+  decisions: DecisionItem[];
+  emergencyKitItems: EmergencyKitItem[];
+  giftTrackers: GiftTrackerItem[];
   invitation: PublicInvitationDoc | null;
   rsvps: PublicRsvpDoc[];
   guestbook: GuestbookWishDoc[];

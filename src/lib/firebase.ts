@@ -7,7 +7,16 @@ import {
   signInWithRedirect,
   signOut,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore, initializeFirestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  persistentSingleTabManager,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const NETLIFY_SAME_ORIGIN_AUTH_HOST = 'weddingplannerbyjoi.netlify.app';
@@ -26,17 +35,52 @@ const databaseId =
     ? firebaseConfig.firestoreDatabaseId
     : undefined;
 
+export type FirestorePersistenceMode = 'persistent-multi' | 'persistent-single' | 'memory';
+
+let persistenceMode: FirestorePersistenceMode = 'memory';
+
+function initDbWithSettings(settings: Parameters<typeof initializeFirestore>[1]) {
+  return databaseId
+    ? initializeFirestore(app, settings, databaseId)
+    : initializeFirestore(app, settings);
+}
+
 function createFirestoreInstance() {
+  // Prefer multi-tab IndexedDB persistent cache so previously opened wedding data remains
+  // readable offline and edits queue until reconnection.
   try {
-    return databaseId
-      ? initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, databaseId)
-      : initializeFirestore(app, { experimentalAutoDetectLongPolling: true });
+    const inst = initDbWithSettings({
+      experimentalAutoDetectLongPolling: true,
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+    });
+    persistenceMode = 'persistent-multi';
+    return inst;
   } catch {
-    return databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+    try {
+      const inst = initDbWithSettings({
+        experimentalAutoDetectLongPolling: true,
+        localCache: persistentLocalCache({ tabManager: persistentSingleTabManager({}) }),
+      });
+      persistenceMode = 'persistent-single';
+      return inst;
+    } catch {
+      try {
+        const inst = initDbWithSettings({
+          experimentalAutoDetectLongPolling: true,
+          localCache: memoryLocalCache(),
+        });
+        persistenceMode = 'memory';
+        return inst;
+      } catch {
+        persistenceMode = 'memory';
+        return databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+      }
+    }
   }
 }
 
 export const db = createFirestoreInstance();
+export const firestorePersistenceMode: FirestorePersistenceMode = persistenceMode;
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
