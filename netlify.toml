@@ -1,0 +1,22 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# Same-origin Firebase Auth proxy for Safari ITP / iPhone compatibility
+[[redirects]]
+  from = "/__/auth/*"
+  to = "https://weddingplanner-db98e.firebaseapp.com/__/auth/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/__/firebase/init.json"
+  to = "https://weddingplanner-db98e.firebaseapp.com/__/firebase/init.json"
+  status = 200
+  force = true
+
+# SPA fallback for direct links (e.g. ?invite=...)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

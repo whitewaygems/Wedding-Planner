@@ -1,9 +1,25 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  getAuth,
+  getRedirectResult,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+const NETLIFY_SAME_ORIGIN_AUTH_HOST = 'weddingplannerbyjoi.netlify.app';
+const isSameOriginNetlifyHost =
+  typeof window !== 'undefined' && window.location.hostname === NETLIFY_SAME_ORIGIN_AUTH_HOST;
+
+const resolvedFirebaseConfig = {
+  ...firebaseConfig,
+  authDomain: isSameOriginNetlifyHost ? NETLIFY_SAME_ORIGIN_AUTH_HOST : firebaseConfig.authDomain,
+};
+
+const app = initializeApp(resolvedFirebaseConfig);
 export const db =
   firebaseConfig.firestoreDatabaseId && firebaseConfig.firestoreDatabaseId !== '(default)'
     ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
@@ -112,10 +128,24 @@ export function formatAuthError(error: unknown): string {
   return `ไม่สามารถเข้าสู่ระบบด้วย Google ได้ในขณะนี้${detail} กรุณาอนุญาตป๊อปอัป หรือเปิดหน้านี้ในแท็บเบราว์เซอร์ใหม่แล้วลองอีกครั้ง`;
 }
 
+export async function completeRedirectSignIn() {
+  return getRedirectResult(auth);
+}
+
 export async function signInWithGoogle() {
   try {
     return await signInWithPopup(auth, googleProvider);
   } catch (error) {
+    const code = (error as { code?: string } | null)?.code || '';
+    // On the same-origin Netlify proxy host, falling back to redirect when Safari blocks pop-ups
+    // preserves sessionStorage without ITP partitioning errors.
+    if (
+      isSameOriginNetlifyHost &&
+      (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment')
+    ) {
+      await signInWithRedirect(auth, googleProvider);
+      return null;
+    }
     console.error('Google Sign-In Error:', error);
     throw error;
   }

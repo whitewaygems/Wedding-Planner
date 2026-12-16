@@ -1,6 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { auth, formatAuthError, signInWithGoogle, signOutUser, testFirestoreConnection } from './lib/firebase';
+import {
+  auth,
+  completeRedirectSignIn,
+  formatAuthError,
+  signInWithGoogle,
+  signOutUser,
+  testFirestoreConnection,
+} from './lib/firebase';
 import {
   batchAddGuests,
   createInviteCode,
@@ -287,6 +294,9 @@ function WeddingPlannerApp() {
     if (isLocalAutostart) return;
     testFirestoreConnection().then((ok) => {
       if (!ok) setConnectionOffline(true);
+    });
+    completeRedirectSignIn().catch((err) => {
+      setAuthError(formatAuthError(err));
     });
     const unsub = onAuthStateChanged(auth, (fbUser) => {
       setUser(fbUser);
