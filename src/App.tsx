@@ -263,7 +263,10 @@ function WeddingPlannerApp() {
   const [postWeddingInitialTab, setPostWeddingInitialTab] = useState<'overview' | 'docs'>('overview');
   const [activeInvites, setActiveInvites] = useState<InviteCodeDoc[]>([]);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [membershipError, setMembershipError] = useState<string | null>(null);
   const [loadingWorkspace, setLoadingWorkspace] = useState(false);
+  const [workspaceLoadTimedOut, setWorkspaceLoadTimedOut] = useState(false);
+  const [reloadSeed, setReloadSeed] = useState(0);
 
   const [workspace, setWorkspace] = useState<WorkspaceState>(() =>
     autostartParam === '1'
@@ -298,11 +301,18 @@ function WeddingPlannerApp() {
     completeRedirectSignIn().catch((err) => {
       setAuthError(formatAuthError(err));
     });
+    const authSafetyTimer = window.setTimeout(() => {
+      setAuthReady(true);
+    }, 10000);
     const unsub = onAuthStateChanged(auth, (fbUser) => {
+      window.clearTimeout(authSafetyTimer);
       setUser(fbUser);
       setAuthReady(true);
     });
-    return unsub;
+    return () => {
+      window.clearTimeout(authSafetyTimer);
+      unsub();
+    };
   }, [isLocalAutostart]);
 
   // Load standalone public invitation + public guestbook (No login required!)
@@ -331,17 +341,32 @@ function WeddingPlannerApp() {
       if (!isLocalAutostart) {
         setMemberships([]);
         setMembershipsLoaded(false);
+        setMembershipError(null);
         setActiveWeddingId(null);
       }
       return;
     }
 
     let cancelled = false;
+    setMembershipsLoaded(false);
+    setMembershipError(null);
+
+    const timeoutId = window.setTimeout(() => {
+      if (!cancelled) {
+        setMembershipsLoaded(true);
+        setMembershipError(
+          'เชื่อมต่อฐานข้อมูล Cloud Firestore ใช้เวลานานเกินกำหนด กรุณาตรวจสอบอินเทอร์เน็ต หรือตรวจว่าสร้างฐานข้อมูล Firestore และ Publish กฎ firestore.rules ใน Firebase Console แล้ว'
+        );
+      }
+    }, 12000);
+
     loadUserMemberships(user.uid)
       .then((list) => {
         if (cancelled) return;
+        window.clearTimeout(timeoutId);
         setMemberships(list);
         setMembershipsLoaded(true);
+        setMembershipError(null);
         if (list.length > 0) {
           const savedId = localStorage.getItem(`wanwiwah_last_${user.uid}`);
           const match = list.find((m) => m.weddingId === savedId) ?? list[0];
@@ -352,38 +377,71 @@ function WeddingPlannerApp() {
           setShowOnboarding(true);
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (!cancelled) {
+          window.clearTimeout(timeoutId);
           setMembershipsLoaded(true);
-          setWorkspaceError('ไม่สามารถโหลดรายการงานแต่งงานของคุณได้ กรุณาลองรีเฟรชหน้าจอ');
+          const msg = err instanceof Error ? err.message : String(err);
+          if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+            setMembershipError(
+              'ฐานข้อมูลปฏิเสธสิทธิ์การอ่าน (permission-denied) กรุณานำโค้ดจากไฟล์ firestore.rules ไปกด Publish ใน Firebase Console > Firestore Database > Rules แล้วกดลองใหม่อีกครั้ง'
+            );
+          } else {
+            setMembershipError(
+              'ไม่สามารถโหลดรายการงานแต่งงานจาก Cloud Firestore ได้ กรุณาตรวจสอบอินเทอร์เน็ตหรือลองโหลดใหม่อีกครั้ง'
+            );
+          }
         }
       });
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timeoutId);
     };
-  }, [isLocalAutostart, authReady, user]);
+  }, [isLocalAutostart, authReady, user, reloadSeed]);
 
   // Subscribe to active wedding & subcollections in Cloud Firestore
   useEffect(() => {
     if (isLocalAutostart || !authReady || !user || !activeWeddingId) return;
     setLoadingWorkspace(true);
+    setWorkspaceLoadTimedOut(false);
     setWorkspaceError(null);
 
-    const onSubError = () => {
-      setWorkspaceError('ไม่สามารถซิงก์ข้อมูลบางส่วนได้ กรุณาตรวจสอบสิทธิ์สมาชิกหรือการเชื่อมต่อ');
+    const workspaceTimer = window.setTimeout(() => {
+      setWorkspaceLoadTimedOut(true);
+      setLoadingWorkspace(false);
+      setWorkspaceError(
+        'โหลดข้อมูลงานแต่งงานจาก Cloud Firestore ช้าเกินกำหนด กรุณากดลองโหลดใหม่ หรือตรวจสอบสิทธิ์ใน Firebase Console > Firestore Rules'
+      );
+    }, 12000);
+
+    const onSubError = (err?: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err || '');
+      if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+        setWorkspaceError(
+          'ไม่มีสิทธิ์เข้าถึงบางส่วนของข้อมูล (permission-denied) กรุณาอัปเดตและกด Publish กฎในไฟล์ firestore.rules บน Firebase Console ให้เป็นเวอร์ชันล่าสุด'
+        );
+      } else {
+        setWorkspaceError('ไม่สามารถซิงก์ข้อมูลบางส่วนได้ กรุณาตรวจสอบสิทธิ์สมาชิกหรือการเชื่อมต่อ');
+      }
     };
 
     const unsubs = [
       subscribeWeddingDoc(
         activeWeddingId,
         (w) => {
+          window.clearTimeout(workspaceTimer);
           setWorkspace((prev) => ({ ...prev, wedding: w }));
           setLoadingWorkspace(false);
+          setWorkspaceLoadTimedOut(false);
+          if (!w) {
+            setWorkspaceError('ไม่พบข้อมูลงานแต่งงานนี้ในฐานข้อมูล หรืออาจถูกลบไปแล้ว');
+          }
         },
-        () => {
+        (err) => {
+          window.clearTimeout(workspaceTimer);
           setLoadingWorkspace(false);
-          onSubError();
+          onSubError(err);
         }
       ),
       subscribeSubcollection<WeddingMember>(
@@ -514,9 +572,10 @@ function WeddingPlannerApp() {
     ];
 
     return () => {
+      window.clearTimeout(workspaceTimer);
       unsubs.forEach((fn) => fn());
     };
-  }, [isLocalAutostart, authReady, user, activeWeddingId]);
+  }, [isLocalAutostart, authReady, user, activeWeddingId, reloadSeed]);
 
   const currentUserId = isLocalAutostart ? 'local-owner' : user?.uid ?? '';
   const currentUserDisplayName = isLocalAutostart
@@ -649,8 +708,50 @@ function WeddingPlannerApp() {
 
   if (!membershipsLoaded) {
     return (
-      <div className="min-h-screen bg-[#FAF7F2] p-6 max-w-4xl mx-auto">
+      <div className="min-h-screen bg-[#FAF7F2] p-6 max-w-4xl mx-auto space-y-4">
+        <p className="text-sm text-[#6B6058]">กำลังโหลดข้อมูลบัญชีและรายการงานแต่งงานของคุณ...</p>
         <LoadingSkeleton rows={4} />
+      </div>
+    );
+  }
+
+  if (membershipError) {
+    return (
+      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6">
+        <div className="max-w-lg w-full bg-white border border-[#E6DDD1] rounded-2xl p-6 space-y-4 shadow-xs">
+          <h1 className="font-serif text-xl font-semibold text-[#2C2623]">
+            ไม่สามารถโหลดข้อมูลงานแต่งงานได้
+          </h1>
+          <InlineAlert tone="error" message={membershipError} />
+          <div className="flex flex-wrap gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setReloadSeed((v) => v + 1)}
+              className="px-4 py-2.5 rounded-xl bg-[#964B5B] text-white text-sm font-medium min-h-[44px]"
+            >
+              ลองโหลดใหม่
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMembershipError(null);
+                setShowOnboarding(true);
+              }}
+              className="px-4 py-2.5 rounded-xl bg-white border border-[#DDD3C5] text-[#2C2623] text-sm font-medium min-h-[44px]"
+            >
+              สร้างงานแต่งใหม่ / กรอกรหัสคำเชิญ
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!isLocalAutostart) signOutUser();
+              }}
+              className="px-4 py-2.5 rounded-xl text-[#6B6058] text-sm font-medium min-h-[44px]"
+            >
+              ออกจากระบบ
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
@@ -712,10 +813,55 @@ function WeddingPlannerApp() {
     );
   }
 
-  if (loadingWorkspace || !workspace.wedding) {
+  if (loadingWorkspace && !workspace.wedding) {
     return (
-      <div className="min-h-screen bg-[#FAF7F2] p-6 max-w-5xl mx-auto">
+      <div className="min-h-screen bg-[#FAF7F2] p-6 max-w-5xl mx-auto space-y-4">
+        <p className="text-sm text-[#6B6058]">กำลังเปิดพื้นที่วางแผนงานแต่งงานของคุณ...</p>
         <LoadingSkeleton rows={5} />
+      </div>
+    );
+  }
+
+  if (!workspace.wedding || workspaceLoadTimedOut) {
+    return (
+      <div className="min-h-screen bg-[#FAF7F2] flex items-center justify-center p-6">
+        <div className="max-w-lg w-full bg-white border border-[#E6DDD1] rounded-2xl p-6 space-y-4 shadow-xs">
+          <h1 className="font-serif text-xl font-semibold text-[#2C2623]">
+            ไม่สามารถเปิดพื้นที่งานแต่งงานนี้ได้
+          </h1>
+          <InlineAlert
+            tone="error"
+            message={
+              workspaceError ||
+              'ไม่พบข้อมูลงานแต่งงาน หรือบัญชีนี้ไม่มีสิทธิ์เข้าถึง กรุณาลองโหลดใหม่หรือสร้างงานแต่งงานใหม่'
+            }
+          />
+          <div className="flex flex-wrap gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => setReloadSeed((v) => v + 1)}
+              className="px-4 py-2.5 rounded-xl bg-[#964B5B] text-white text-sm font-medium min-h-[44px]"
+            >
+              ลองโหลดใหม่
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowOnboarding(true)}
+              className="px-4 py-2.5 rounded-xl bg-white border border-[#DDD3C5] text-[#2C2623] text-sm font-medium min-h-[44px]"
+            >
+              สร้างงานแต่งใหม่ / กรอกรหัสคำเชิญ
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!isLocalAutostart) signOutUser();
+              }}
+              className="px-4 py-2.5 rounded-xl text-[#6B6058] text-sm font-medium min-h-[44px]"
+            >
+              ออกจากระบบ
+            </button>
+          </div>
+        </div>
       </div>
     );
   }
