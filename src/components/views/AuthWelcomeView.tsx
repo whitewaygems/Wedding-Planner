@@ -172,7 +172,7 @@ export function AuthWelcomeView({
         </section>
       </main>
 
-      <footer className="border-t border-[#E6DDD1] py-6 text-center text-xs text-[#6B6058]">
+      <footer className="border-t border-[#E6DDD1] pt-6 pb-28 sm:pb-6 text-center text-xs text-[#6B6058]">
         วันวิวาห์ — ระบบช่วยวางแผนงานแต่งงานไทยสำหรับคู่บ่าวสาว
       </footer>
     </div>

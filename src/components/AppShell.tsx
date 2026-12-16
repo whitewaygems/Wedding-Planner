@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   BedDouble,
   Briefcase,
@@ -11,7 +11,6 @@ import {
   LayoutDashboard,
   LogOut,
   MailOpen,
-  Menu,
   Scale,
   Settings,
   Sunrise,
@@ -19,9 +18,9 @@ import {
   UserCog,
   Users,
   Wallet,
-  X,
 } from 'lucide-react';
 import { MemberRole, NavSection, UserMembership, WeddingDoc } from '../types/wedding';
+import { computeCenteredScrollLeft } from '../utils/mobileNavScroll';
 
 const NAV_ITEMS: { id: NavSection; label: string; shortLabel: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'dashboard', label: 'ภาพรวมงานแต่ง', shortLabel: 'ภาพรวม', icon: LayoutDashboard },
@@ -42,8 +41,6 @@ const NAV_ITEMS: { id: NavSection; label: string; shortLabel: string; icon: Reac
   { id: 'team', label: 'ทีมงานและสิทธิ์', shortLabel: 'ทีมงาน', icon: UserCog },
   { id: 'settings', label: 'ตั้งค่างาน', shortLabel: 'ตั้งค่า', icon: Settings },
 ];
-
-const MOBILE_PRIMARY: NavSection[] = ['dashboard', 'checklist', 'budget', 'guests'];
 
 const ROLE_TEXT: Record<MemberRole, string> = {
   owner: 'เจ้าของงาน',
@@ -72,9 +69,41 @@ export function AppShell({
   onSignOut: () => void;
   children: React.ReactNode;
 }) {
-  const [moreOpen, setMoreOpen] = useState(false);
-  const moreItems = NAV_ITEMS.filter((n) => !MOBILE_PRIMARY.includes(n.id));
-  const isMoreActive = moreItems.some((n) => n.id === activeSection);
+  const mobileNavRef = useRef<HTMLElement | null>(null);
+  const mobileNavItemRefs = useRef<Partial<Record<NavSection, HTMLButtonElement | null>>>({});
+  const hasMountedRef = useRef(false);
+
+  useEffect(() => {
+    const scrollActiveIntoView = (instant: boolean) => {
+      const container = mobileNavRef.current;
+      const activeEl = mobileNavItemRefs.current[activeSection];
+      if (!container || !activeEl) return;
+
+      const targetLeft = computeCenteredScrollLeft({
+        itemOffsetLeft: activeEl.offsetLeft,
+        itemWidth: activeEl.clientWidth,
+        containerWidth: container.clientWidth,
+        scrollWidth: container.scrollWidth,
+      });
+
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      container.scrollTo({
+        left: targetLeft,
+        behavior: instant || prefersReducedMotion ? 'auto' : 'smooth',
+      });
+    };
+
+    scrollActiveIntoView(!hasMountedRef.current);
+    hasMountedRef.current = true;
+
+    const handleResize = () => scrollActiveIntoView(true);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [activeSection]);
 
   return (
     <div className="min-h-screen bg-[#FAF7F2] text-[#2C2623] flex flex-col lg:flex-row">
@@ -140,28 +169,84 @@ export function AppShell({
         </div>
       </aside>
 
-      {/* Mobile Top Bar (56px compact) */}
-      <header className="lg:hidden sticky top-0 z-30 h-14 bg-[#FAF7F2]/95 backdrop-blur-md border-b border-[#E6DDD1] px-4 flex items-center justify-between gap-3 no-print">
-        <div className="min-w-0">
-          <p className="font-serif text-base font-semibold text-[#2C2623] truncate">
-            {wedding.coupleNames}
-          </p>
+      {/* Mobile Top Header + Horizontal Scrollable Primary Menu */}
+      <header className="lg:hidden sticky top-0 z-30 bg-[#FAF7F2]/95 backdrop-blur-md border-b border-[#E6DDD1] no-print">
+        <div className="min-h-[52px] px-4 py-1.5 flex items-center justify-between gap-2 border-b border-[#EFE8DC]">
+          <div className="min-w-0 flex-1">
+            {memberships.length > 1 ? (
+              <select
+                aria-label="สลับงานแต่งงานบนมือถือ"
+                value={wedding.id}
+                onChange={(e) => onSwitchWedding(e.target.value)}
+                className="w-full max-w-[210px] rounded-xl border border-[#DDD3C5] bg-white px-2.5 min-h-[44px] text-xs font-medium text-[#2C2623] truncate"
+              >
+                {memberships.map((m) => (
+                  <option key={m.weddingId} value={m.weddingId}>
+                    {m.coupleNames}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="font-serif text-base font-semibold text-[#2C2623] truncate">
+                {wedding.coupleNames}
+              </p>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span className="text-xs text-[#5F7A61] whitespace-nowrap">{ROLE_TEXT[role]}</span>
+            <button
+              type="button"
+              onClick={onSignOut}
+              aria-label="ออกจากระบบ"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#6B6058] hover:bg-[#EDE6DC]"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-xs text-[#5F7A61] whitespace-nowrap">{ROLE_TEXT[role]}</span>
-          <button
-            type="button"
-            onClick={onSignOut}
-            aria-label="ออกจากระบบ"
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-[#6B6058] hover:bg-[#EDE6DC]"
+
+        <div className="relative">
+          <nav
+            ref={mobileNavRef}
+            aria-label="เมนูหลักบนมือถือ"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-3 py-2"
           >
-            <LogOut className="w-4 h-4" />
-          </button>
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  ref={(el) => {
+                    mobileNavItemRefs.current[item.id] = el;
+                  }}
+                  type="button"
+                  onClick={() => onSelectSection(item.id)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[44px] min-w-[44px] rounded-xl text-xs font-medium whitespace-nowrap shrink-0 border transition-colors ${
+                    active
+                      ? 'bg-[#964B5B] text-white border-[#964B5B] shadow-xs'
+                      : 'bg-white text-[#4F4742] border-[#E6DDD1] hover:bg-[#F3EDE3] hover:text-[#2C2623]'
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-[#7C7067]'}`}
+                    aria-hidden="true"
+                  />
+                  <span>{item.shortLabel}</span>
+                </button>
+              );
+            })}
+          </nav>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-6 bg-gradient-to-l from-[#FAF7F2] to-transparent"
+          />
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 lg:pl-64 pb-24 lg:pb-12">
+      <main className="flex-1 min-w-0 lg:pl-64 pb-[max(7rem,calc(6rem+env(safe-area-inset-bottom,0px)))] lg:pb-12">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8">
           {role === 'viewer' && (
             <div className="mb-5 px-4 py-2.5 rounded-xl bg-[#F3EDE3] border border-[#E6DDD1] text-xs text-[#5C534C] no-print">
@@ -171,89 +256,7 @@ export function AppShell({
           {children}
         </div>
       </main>
-
-      {/* Mobile Bottom Tab Bar (64px) */}
-      <nav
-        aria-label="เมนูล่างบนมือถือ"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#E6DDD1] pb-safe no-print"
-      >
-        <div className="grid grid-cols-5 h-16 items-center">
-          {MOBILE_PRIMARY.map((id) => {
-            const item = NAV_ITEMS.find((n) => n.id === id)!;
-            const Icon = item.icon;
-            const active = activeSection === id && !moreOpen;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setMoreOpen(false);
-                  onSelectSection(id);
-                }}
-                aria-current={active ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors ${
-                  active ? 'text-[#964B5B]' : 'text-[#6B6058]'
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-[11px] font-medium mt-1 whitespace-nowrap">{item.shortLabel}</span>
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            onClick={() => setMoreOpen((v) => !v)}
-            aria-expanded={moreOpen}
-            className={`flex flex-col items-center justify-center h-full min-h-[44px] transition-colors ${
-              moreOpen || isMoreActive ? 'text-[#964B5B]' : 'text-[#6B6058]'
-            }`}
-          >
-            {moreOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            <span className="text-[11px] font-medium mt-1 whitespace-nowrap">เพิ่มเติม</span>
-          </button>
-        </div>
-      </nav>
-
-      {/* Mobile "More" Bottom Sheet */}
-      {moreOpen && (
-        <div
-          className="lg:hidden fixed inset-0 z-30 bg-[#2C2623]/40 backdrop-blur-[1px] flex items-end pb-16 no-print"
-          onClick={() => setMoreOpen(false)}
-        >
-          <div
-            className="w-full bg-[#FAF7F2] rounded-t-3xl border-t border-[#E6DDD1] p-5 space-y-2 shadow-xl max-h-[75vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="w-10 h-1 rounded-full bg-[#D8CEC0] mx-auto mb-3" />
-            <p className="font-serif text-base font-semibold text-[#2C2623] px-1 mb-2">เมนูวางแผนงานแต่งงาน</p>
-            <div className="grid grid-cols-2 gap-2.5">
-              {moreItems.map((item) => {
-                const Icon = item.icon;
-                const active = activeSection === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectSection(item.id);
-                      setMoreOpen(false);
-                    }}
-                    className={`flex items-center gap-2.5 p-3.5 rounded-xl border text-left min-h-[48px] transition-colors ${
-                      active
-                        ? 'bg-[#FDF6F7] border-[#964B5B] text-[#964B5B]'
-                        : 'bg-white border-[#E6DDD1] text-[#2C2623]'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span className="text-xs font-medium leading-tight">{item.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
+

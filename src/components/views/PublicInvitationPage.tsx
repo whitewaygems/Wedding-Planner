@@ -330,7 +330,7 @@ export function PublicInvitationPage({
     : '';
 
   return (
-    <div className={`min-h-screen ${themeStyle.pageBg} text-[#2C2623] pb-16`}>
+    <div className={`min-h-screen ${themeStyle.pageBg} text-[#2C2623] pb-28 sm:pb-16`}>
       {/* Top bar: Preview banner / Language switcher */}
       <div className="bg-white/90 backdrop-blur-sm border-b border-[#E6DDD1] sticky top-0 z-20">
         <div className="max-w-3xl mx-auto px-4 h-14 flex items-center justify-between gap-3">

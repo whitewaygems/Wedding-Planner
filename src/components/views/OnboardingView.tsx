@@ -141,7 +141,7 @@ export function OnboardingView({
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] py-8 px-4 sm:px-6">
+    <div className="min-h-screen bg-[#FAF7F2] pt-8 pb-28 sm:pb-12 px-4 sm:px-6">
       <div className="max-w-3xl mx-auto">
         <div className="flex items-center justify-between gap-4 mb-6">
           <div>

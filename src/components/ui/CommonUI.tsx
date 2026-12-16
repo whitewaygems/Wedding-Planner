@@ -118,13 +118,13 @@ export function ModalDialog({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#2C2623]/45 backdrop-blur-[2px] p-0 sm:p-4 no-print"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#2C2623]/45 backdrop-blur-[2px] p-3 pb-24 sm:p-4 no-print"
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
-        className={`w-full ${maxWidth} bg-[#FAF7F2] sm:rounded-2xl rounded-t-3xl border border-[#E6DDD1] max-h-[90vh] flex flex-col shadow-xl`}
+        className={`w-full ${maxWidth} bg-[#FAF7F2] rounded-2xl border border-[#E6DDD1] max-h-[80vh] sm:max-h-[90vh] flex flex-col shadow-xl`}
       >
         <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-[#E6DDD1] shrink-0">
           <h2 className="font-serif text-lg font-semibold text-[#2C2623] truncate">{title}</h2>
@@ -137,7 +137,7 @@ export function ModalDialog({
             <X className="w-5 h-5" />
           </button>
         </div>
-        <div className="p-5 overflow-y-auto">{children}</div>
+        <div className="p-5 pb-6 overflow-y-auto">{children}</div>
       </div>
     </div>
   );
