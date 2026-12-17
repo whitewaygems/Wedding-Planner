@@ -17,6 +17,7 @@ import {
   buildBackupFilename,
   buildCategoryCsvMap,
   computeBackupDiffSummary,
+  countRestoreDeletes,
   createBackupPayload,
   isBackupOverdue,
   RestoreMode,
@@ -27,6 +28,7 @@ import { BTN_PRIMARY, BTN_SECONDARY, InlineAlert, PageHeader } from '../ui/Commo
 
 interface BackupViewProps {
   workspace: WorkspaceState;
+  ready: boolean;
   role: MemberRole;
   onMarkBackupDone: (isoTimestamp: string) => Promise<void>;
   onExecuteRestore: (
@@ -58,6 +60,7 @@ function triggerBlobDownload(blob: Blob, filename: string) {
 
 export function BackupView({
   workspace,
+  ready,
   role,
   onMarkBackupDone,
   onExecuteRestore,
@@ -126,7 +129,12 @@ export function BackupView({
         setFeedback({ tone: 'error', text: 'ไม่พบข้อมูลงานแต่งงานสำหรับสร้างไฟล์สำรอง' });
         return;
       }
-      await onMarkBackupDone(res.iso);
+      try {
+        await onMarkBackupDone(res.iso);
+      } catch {
+        setFeedback({ tone: 'warning', text: 'เริ่มดาวน์โหลดไฟล์แล้ว แต่บันทึกเวลาสำรองไม่ได้ กรุณาตรวจไฟล์ในโฟลเดอร์ดาวน์โหลด' });
+        return;
+      }
       const totalItems = Object.values(res.payload.counts).reduce((a, b) => a + b, 0);
       setFeedback({
         tone: 'success',
@@ -198,12 +206,12 @@ export function BackupView({
 
   const canConfirmRestore =
     Boolean(parsedBackup) &&
-    !restoring &&
+    ready && !restoring &&
     (restoreMode === 'merge' ||
-      (wedding && confirmWeddingName.trim() === wedding.coupleNames.trim()));
+      (!parsedBackup?.missingCollections?.length && wedding && confirmWeddingName.trim() === wedding.coupleNames.trim()));
 
   const handleRunRestore = async () => {
-    if (!parsedBackup || !wedding) return;
+    if (!parsedBackup || !wedding || !canConfirmRestore) return;
     setRestoring(true);
     setFeedback(null);
     setRestoreReport(null);
@@ -269,6 +277,9 @@ export function BackupView({
         </div>
       </div>
 
+      {!ready && !restoring && (
+        <InlineAlert tone="warning" message="รอซิงก์ข้อมูลครบทุกหมวดก่อนสำรองหรือกู้คืน หากรอนานให้ตรวจอินเทอร์เน็ตและสิทธิ์การอ่าน" />
+      )}
       {feedback && (
         <InlineAlert
           tone={feedback.tone}
@@ -302,6 +313,7 @@ export function BackupView({
           </div>
           <button
             type="button"
+            disabled={!ready || restoring}
             onClick={handleDownloadAllJson}
             className={BTN_PRIMARY}
             data-testid="backup-download-json-btn"
@@ -326,7 +338,7 @@ export function BackupView({
           <button
             type="button"
             onClick={handleDownloadAllCsvZip}
-            disabled={downloadingZip}
+            disabled={downloadingZip || !ready || restoring}
             className={BTN_SECONDARY}
           >
             <FileArchive className="w-4 h-4" aria-hidden="true" />
@@ -339,6 +351,7 @@ export function BackupView({
             <button
               key={cat.key}
               type="button"
+              disabled={!ready || restoring}
               onClick={() => handleDownloadSingleCsv(cat.filename, cat.csv)}
               className="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-[#E6DDD1] bg-[#FAF7F2] hover:bg-[#F3EDE3] text-left transition-colors min-h-[44px]"
             >
@@ -493,6 +506,7 @@ export function BackupView({
                     type="radio"
                     name="restoreMode"
                     value="replace"
+                    disabled={Boolean(parsedBackup.missingCollections?.length)}
                     checked={restoreMode === 'replace'}
                     onChange={() => setRestoreMode('replace')}
                     className="mt-1 accent-[#991B1B]"
@@ -508,8 +522,14 @@ export function BackupView({
                 </label>
               </div>
 
+              {Boolean(parsedBackup.missingCollections?.length) && (
+                <InlineAlert tone="warning" message="ไฟล์นี้มีข้อมูลไม่ครบทุกหมวด จึงใช้ได้เฉพาะโหมดรวมข้อมูล" />
+              )}
               {restoreMode === 'replace' && (
                 <div className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 space-y-2">
+                  <p className="text-sm font-semibold text-[#991B1B]">
+                    รายการเดิมที่จะถูกลบ {countRestoreDeletes(workspace, parsedBackup)} รายการ
+                  </p>
                   <label
                     htmlFor="confirm-wedding-name-input"
                     className="block text-sm font-medium text-[#991B1B]"

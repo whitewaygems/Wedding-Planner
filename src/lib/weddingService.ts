@@ -4,6 +4,8 @@ import {
   doc,
   DocumentData,
   getDoc,
+  runTransaction,
+  getDocFromServer,
   getDocs,
   limit,
   onSnapshot,
@@ -52,6 +54,7 @@ import {
 } from '../types/wedding';
 import {
   BACKUP_COLLECTION_META,
+  assertSafeRestore,
   BackupCollectionKey,
   RestoreMode,
   WeddingBackupPayload,
@@ -300,6 +303,11 @@ export async function joinWeddingByCode(
     throw new Error('รหัสคำเชิญนี้ถูกปิดใช้งานแล้ว');
   }
 
+  // Removing a member leaves their private membership index in place.
+  // Preserve its immutable joinedAt when the owner invites them back.
+  const indexRef = doc(db, 'users', user.uid, 'memberships', invite.weddingId);
+  const previous = await getDocFromServer(indexRef).catch(error =>
+    handleFirestoreError(error, OperationType.GET, 'users/self/memberships'));
   const batch = writeBatch(db);
   const now = serverTimestamp();
 
@@ -314,12 +322,12 @@ export async function joinWeddingByCode(
     updatedAt: now,
   });
 
-  batch.set(doc(db, 'users', user.uid, 'memberships', invite.weddingId), {
+  batch.set(indexRef, {
     weddingId: invite.weddingId,
     role: invite.role,
     coupleNames: invite.coupleNames,
-    weddingDate: '',
-    joinedAt: now,
+    weddingDate: previous.data()?.weddingDate ?? '',
+    joinedAt: previous.data()?.joinedAt ?? now,
   });
 
   try {
@@ -443,26 +451,64 @@ export async function deleteSubItem(
   }
 }
 
-export async function upsertSubItemWithId<T extends Record<string, unknown>>(
-  weddingId: string,
-  subcollection: string,
-  itemId: string,
-  data: T
-): Promise<string> {
-  const path = `weddings/${weddingId}/${subcollection}/${itemId}`;
+export async function revertSubItem(
+  weddingId: string, subcollection: string, itemId: string,
+  data: Record<string, unknown>, deleted: boolean
+): Promise<void> {
+  const ref = doc(db, 'weddings', weddingId, subcollection, itemId);
   try {
-    await setDoc(
-      doc(db, 'weddings', weddingId, subcollection, itemId),
-      {
-        ...data,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    return itemId;
+    await runTransaction(db, async tx => {
+      const live = await tx.get(ref);
+      if (live.exists() === deleted) {
+        throw new Error('รายการถูกเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่');
+      }
+      const now = serverTimestamp();
+      if (deleted) tx.set(ref, { ...data, createdAt: now, updatedAt: now });
+      else tx.update(ref, { ...data, updatedAt: now });
+    });
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    if (error instanceof Error && !('code' in error)) throw error;
+    handleFirestoreError(error, OperationType.WRITE, ref.path);
+  }
+}
+
+export type Resolution = {
+  decision: DecisionItem;
+  task?: Omit<TaskItem, 'id' | 'createdAt' | 'updatedAt'>;
+  budget?: Omit<BudgetItem, 'id' | 'createdAt' | 'updatedAt'>;
+};
+
+export async function saveResolution(weddingId: string, { decision, task, budget }: Resolution) {
+  const { id, createdAt: _created, updatedAt: _updated, ...fields } = decision;
+  const ref = doc(db, 'weddings', weddingId, 'decisions', id);
+  const taskRef = doc(collection(db, 'weddings', weddingId, 'tasks'));
+  const budgetRef = doc(collection(db, 'weddings', weddingId, 'budgetItems'));
+  try {
+    await runTransaction(db, async tx => {
+      const live = (await tx.get(ref)).data();
+      if (!live) throw new Error('ไม่พบเรื่องรอตัดสินใจ กรุณาโหลดใหม่');
+      const tags = new Set<string>((live.followUpCreatedRef || '').split(',').filter(Boolean));
+      if (live.status === 'decided' || (task && tags.has('checklist')) || (budget && tags.has('budget'))) {
+        throw new Error('บันทึกข้อสรุปหรือรายการติดตามนี้แล้ว กรุณาปิดหน้าต่างและตรวจข้อมูลล่าสุด');
+      }
+      const now = serverTimestamp();
+      if (task) {
+        tags.add('checklist');
+        tx.set(taskRef, { ...task, createdAt: now, updatedAt: now });
+      }
+      if (budget) {
+        tags.add('budget');
+        tx.set(budgetRef, { ...budget, createdAt: now, updatedAt: now });
+      }
+      tx.update(ref, {
+        status: 'decided', resolutionSummary: fields.resolutionSummary, decidedDate: fields.decidedDate,
+        decidedBy: fields.decidedBy, followUpCreatedRef: [...tags].join(','), updatedAt: now,
+      });
+    });
+    return budgetRef.id;
+  } catch (error) {
+    if (error instanceof Error && !('code' in error)) throw error;
+    handleFirestoreError(error, OperationType.WRITE, ref.path);
   }
 }
 
@@ -480,7 +526,7 @@ export async function appendAuditLog(
     return id;
   } catch (error) {
     // Log silently without breaking the user's primary save action
-    console.warn('Audit log write warning:', path, error);
+    console.warn('บันทึกประวัติไม่สำเร็จ');
     return '';
   }
 }
@@ -537,7 +583,12 @@ export async function restoreWorkspaceFromBackup(
   payload: WeddingBackupPayload,
   mode: RestoreMode
 ): Promise<RestoreExecutionResult> {
+  assertSafeRestore(payload, mode);
   const ops: PendingRestoreOp[] = [];
+  const originals = new Map<string, Record<string, unknown>>();
+  for (const { key } of BACKUP_COLLECTION_META) {
+    for (const row of currentState[key]) originals.set(key + '/' + row.id, { ...row });
+  }
   const errors: string[] = [];
 
   for (const meta of BACKUP_COLLECTION_META) {
@@ -588,9 +639,10 @@ export async function restoreWorkspaceFromBackup(
         if (op.type === 'delete') {
           batch.delete(ref);
         } else {
+          const original = originals.get(op.subcollection + '/' + op.id);
           batch.set(ref, {
             ...(op.data || {}),
-            createdAt: now,
+            createdAt: original ? original.createdAt : now,
             updatedAt: now,
           });
         }
@@ -603,7 +655,7 @@ export async function restoreWorkspaceFromBackup(
 
     return { succeeded, failed: 0, errors: [], rolledBack: false };
   } catch (error) {
-    const msg = error instanceof Error ? error.message : String(error);
+    const msg = error instanceof Error && !('code' in error) ? error.message : 'ไม่สามารถเขียนข้อมูลได้ กรุณาตรวจสิทธิ์และรูปแบบไฟล์';
     errors.push(`เกิดข้อผิดพลาดระหว่างบันทึกข้อมูลกู้คืน: ${msg}`);
     failed = Math.max(1, ops.length - committedOps.length);
 
@@ -630,11 +682,11 @@ export async function restoreWorkspaceFromBackup(
         const now = serverTimestamp();
         for (const op of chunk) {
           const ref = doc(db, 'weddings', weddingId, op.subcollection, op.id);
-          const origList = (currentState[op.subcollection] || []) as unknown as ({ id: string } & Record<string, unknown>)[];
-          const origDoc = origList.find((x) => x.id === op.id);
+          const origDoc = originals.get(op.subcollection + '/' + op.id);
           if (origDoc) {
-            const { id: _oid, createdAt: _oc, updatedAt: _ou, ...origData } = origDoc;
-            rbBatch.set(ref, { ...origData, createdAt: now, updatedAt: now });
+            const { id: _oid, createdAt, updatedAt: _ou, ...origData } = origDoc;
+            // A deleted document is created anew; an overwritten document retains its timestamp.
+            rbBatch.set(ref, { ...origData, createdAt: op.type === 'delete' ? now : createdAt, updatedAt: now });
           } else {
             rbBatch.delete(ref);
           }
@@ -644,7 +696,7 @@ export async function restoreWorkspaceFromBackup(
       rolledBack = true;
     } catch (rbErr) {
       errors.push(
-        `ไม่สามารถย้อนกลับบางส่วนได้อัตโนมัติ: ${rbErr instanceof Error ? rbErr.message : String(rbErr)} (กรุณาใช้ไฟล์สำรองอัตโนมัติที่ดาวน์โหลดไว้ก่อนกู้คืน)`
+        'ไม่สามารถย้อนกลับได้ครบทุกหมวด กรุณาตรวจไฟล์สำรองที่ดาวน์โหลดก่อนกู้คืน'
       );
     }
 
@@ -926,13 +978,13 @@ export function subscribeWeddingDoc(
 
 export function subscribeSubcollection<T extends { id: string }>(
   path: string,
-  maxDocs: number,
+  maxDocs: number | null,
   onData: (items: T[]) => void,
   onError: (err: unknown) => void,
   onMeta?: (meta: SnapshotSyncMeta) => void
 ) {
   return onSnapshot(
-    query(collection(db, path), limit(maxDocs)),
+    maxDocs === null ? collection(db, path) : query(collection(db, path), limit(maxDocs)),
     { includeMetadataChanges: true },
     (snap) => {
       onMeta?.({
@@ -955,12 +1007,15 @@ export function subscribeSubcollection<T extends { id: string }>(
 export function subscribePublicInvitation(
   weddingId: string,
   onData: (inv: PublicInvitationDoc | null) => void,
-  onError: (err: unknown) => void
+  onError: (err: unknown) => void,
+  onMeta?: (meta: SnapshotSyncMeta) => void
 ) {
   const path = `publicInvitations/${weddingId}`;
   return onSnapshot(
     doc(db, 'publicInvitations', weddingId),
+    { includeMetadataChanges: true },
     (snap) => {
+      onMeta?.(snap.metadata);
       onData(snap.exists() ? (snap.data() as PublicInvitationDoc) : null);
     },
     (err) => {

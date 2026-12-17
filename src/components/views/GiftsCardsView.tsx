@@ -220,6 +220,11 @@ export function GiftsCardsView({
 
   const handleConfirmSyncBudget = async (mode: 'update_existing' | 'create_new') => {
     if (!syncTarget) return;
+    if (syncTarget.totalCost > 1_000_000_000) {
+      setSyncTarget(null);
+      setFeedback({ tone: 'error', text: 'ยอดรวมเกินวงเงิน 1,000,000,000 บาทต่อรายการ กรุณาตรวจจำนวนและราคาต่อชิ้น' });
+      return;
+    }
     setSyncingBudget(true);
     setFeedback(null);
     try {
@@ -541,6 +546,7 @@ export function GiftsCardsView({
         maxWidth="max-w-xl"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          {feedback?.tone === 'error' && <InlineAlert tone="error" message={feedback.text} />}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="gt-kind" className={LABEL_CLASS}>
@@ -645,6 +651,7 @@ export function GiftsCardsView({
               <input
                 id="gt-ordered"
                 type="number"
+                max={100000}
                 min={0}
                 value={form.orderedQty}
                 onChange={(e) =>
@@ -660,6 +667,7 @@ export function GiftsCardsView({
               <input
                 id="gt-price"
                 type="number"
+                max={10000000}
                 min={0}
                 step="any"
                 value={form.unitPrice}
@@ -676,6 +684,7 @@ export function GiftsCardsView({
               <input
                 id="gt-received"
                 type="number"
+                max={100000}
                 min={0}
                 value={form.receivedQty}
                 onChange={(e) =>
@@ -691,6 +700,7 @@ export function GiftsCardsView({
               <input
                 id="gt-dist"
                 type="number"
+                max={100000}
                 min={0}
                 value={form.distributedQty}
                 onChange={(e) =>

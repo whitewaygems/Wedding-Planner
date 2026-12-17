@@ -59,12 +59,11 @@ interface DecisionsViewProps {
     data: Omit<DecisionItem, 'id' | 'createdAt' | 'updatedAt'>
   ) => Promise<void>;
   onDeleteDecision: (itemId: string) => Promise<void>;
-  onCreateFollowUpTask: (
-    task: Omit<TaskItem, 'id' | 'createdAt' | 'updatedAt'>
-  ) => Promise<void>;
-  onCreateFollowUpBudget: (
-    budget: Omit<BudgetItem, 'id' | 'createdAt' | 'updatedAt'>
-  ) => Promise<void>;
+  onResolve: (data: {
+    decision: DecisionItem;
+    task?: Omit<TaskItem, 'id' | 'createdAt' | 'updatedAt'>;
+    budget?: Omit<BudgetItem, 'id' | 'createdAt' | 'updatedAt'>;
+  }) => Promise<void>;
 }
 
 const STATUS_BADGE: Record<DecisionStatus, string> = {
@@ -99,8 +98,7 @@ export function DecisionsView({
   actorName,
   onSaveDecision,
   onDeleteDecision,
-  onCreateFollowUpTask,
-  onCreateFollowUpBudget,
+  onResolve,
 }: DecisionsViewProps) {
   const [statusFilter, setStatusFilter] = useState<'all' | DecisionStatus>('all');
   const [categoryFilter, setCategoryFilter] = useState<'all' | DecisionCategory>('all');
@@ -155,12 +153,14 @@ export function DecisionsView({
   }, [decisions, statusFilter, categoryFilter, waitingFilter]);
 
   const openCreate = () => {
+    setFeedback(null);
     setEditingId(null);
     setForm({ ...EMPTY_FORM, owner: actorName || 'คู่บ่าวสาว' });
     setEditorOpen(true);
   };
 
   const openEdit = (item: DecisionItem) => {
+    setFeedback(null);
     setEditingId(item.id);
     setForm({
       title: item.title,
@@ -302,6 +302,7 @@ export function DecisionsView({
   };
 
   const openResolveModal = (item: DecisionItem) => {
+    setFeedback(null);
     setResolvingItem(item);
     setResSummary(item.resolutionSummary || '');
     setResDate(item.decidedDate || toIsoDate(new Date()));
@@ -336,23 +337,17 @@ export function DecisionsView({
         resolutionSummary: resSummary.trim().slice(0, 1000),
         decidedDate: resDate,
         decidedBy: resDecidedBy.trim().slice(0, 120),
-        followUpCreatedRef: followUpTags.join(',') || resolvingItem.followUpCreatedRef || '',
+        followUpCreatedRef: [...new Set([...(resolvingItem.followUpCreatedRef || '').split(','), ...followUpTags].filter(Boolean))].join(','),
         updates: resolvingItem.updates || [],
       };
 
-      await onSaveDecision(resolvingItem.id, updatedDecision);
-
       const fullDecision: DecisionItem = { id: resolvingItem.id, ...updatedDecision };
-      const followUps: string[] = [];
-
-      if (resCreateTask) {
-        await onCreateFollowUpTask(buildFollowUpTaskFromDecision(fullDecision));
-        followUps.push('เช็กลิสต์');
-      }
-      if (resCreateBudget) {
-        await onCreateFollowUpBudget(buildFollowUpBudgetFromDecision(fullDecision, resBudgetCost));
-        followUps.push('งบประมาณ');
-      }
+      await onResolve({
+        decision: fullDecision,
+        task: resCreateTask ? buildFollowUpTaskFromDecision(fullDecision) : undefined,
+        budget: resCreateBudget ? buildFollowUpBudgetFromDecision(fullDecision, resBudgetCost) : undefined,
+      });
+      const followUps = [resCreateTask && 'เช็กลิสต์', resCreateBudget && 'งบประมาณ'].filter(Boolean);
 
       setResolvingItem(null);
       setFeedback({
@@ -721,6 +716,7 @@ export function DecisionsView({
         maxWidth="max-w-2xl"
       >
         <form onSubmit={handleSubmitForm} className="space-y-4">
+            {feedback?.tone === 'error' && <InlineAlert tone="error" message={feedback.text} />}
           <div>
             <label htmlFor="dec-title" className={LABEL_CLASS}>
               หัวข้อที่ต้องตัดสินใจ *
@@ -1009,6 +1005,7 @@ export function DecisionsView({
       >
         {resolvingItem && (
           <form onSubmit={handleConfirmResolve} className="space-y-4">
+            {feedback?.tone === 'error' && <InlineAlert tone="error" message={feedback.text} />}
             <p className="text-sm font-medium text-[#2C2623]">{resolvingItem.title}</p>
 
             {resolvingItem.options && resolvingItem.options.length > 0 && (
@@ -1084,6 +1081,7 @@ export function DecisionsView({
                 <input
                   type="checkbox"
                   checked={resCreateTask}
+                  disabled={resolvingItem.followUpCreatedRef?.split(',').includes('checklist')}
                   onChange={(e) => setResCreateTask(e.target.checked)}
                   className="w-4 h-4 accent-[#964B5B]"
                 />
@@ -1093,6 +1091,7 @@ export function DecisionsView({
                 <input
                   type="checkbox"
                   checked={resCreateBudget}
+                  disabled={resolvingItem.followUpCreatedRef?.split(',').includes('budget')}
                   onChange={(e) => setResCreateBudget(e.target.checked)}
                   className="w-4 h-4 accent-[#964B5B]"
                 />
@@ -1105,6 +1104,7 @@ export function DecisionsView({
                   </label>
                   <input
                     id="res-budget-cost"
+                    max={1000000000}
                     type="number"
                     min={0}
                     value={resBudgetCost}

@@ -40,7 +40,8 @@ import {
   updateMemberRole,
   updatePublicRsvp,
   updateWeddingSettings,
-  upsertSubItemWithId,
+  revertSubItem,
+  saveResolution,
   WorkspaceState,
 } from './lib/weddingService';
 import {
@@ -89,6 +90,7 @@ import {
 import { computeAutoSeatingAssignments, generateSecureId } from './utils/thaiFormat';
 import {
   applyBackupToLocalState,
+  BACKUP_COLLECTION_META,
   RestoreMode,
   WeddingBackupPayload,
 } from './utils/backupRestore';
@@ -98,6 +100,7 @@ import {
   computeFieldChanges,
   RevertConflictCheck,
 } from './utils/auditLog';
+import { firestoreMessage } from './utils/firestoreErrors';
 import { useFontScale } from './utils/useFontScale';
 import { WEDDING_DAY_MODE_SECTIONS } from './utils/weddingUpgradesV3';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -520,9 +523,9 @@ function WeddingPlannerApp() {
           window.clearTimeout(timeoutId);
           setMembershipsLoaded(true);
           const msg = err instanceof Error ? err.message : String(err);
-          if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
+          if (msg.includes('permission-denied')) {
             setMembershipError(
-              'ฐานข้อมูลปฏิเสธสิทธิ์การอ่าน (permission-denied) กรุณานำโค้ดจากไฟล์ firestore.rules ไปกด Publish ใน Firebase Console > Firestore Database > Rules แล้วกดลองใหม่อีกครั้ง'
+              'โหลดรายการงานไม่ได้ กรุณาตรวจบัญชีที่ใช้เข้าสู่ระบบและสิทธิ์สมาชิก (permission-denied)'
             );
           } else {
             setMembershipError(
@@ -538,14 +541,39 @@ function WeddingPlannerApp() {
     };
   }, [isLocalAutostart, authReady, user, reloadSeed]);
 
-  // Subscribe to active wedding & subcollections in Cloud Firestore
+  // Scope async results to one user and one wedding, including retries of the same ID.
+  const session = useMemo(() => ({}), [user?.uid, activeWeddingId, reloadSeed]);
+  const currentSession = useRef(session);
+  const [backupReady, setBackupReady] = useState(false);
+  React.useLayoutEffect(() => {
+    currentSession.current = session;
+    if (isLocalAutostart) return;
+    setWorkspace(EMPTY_WORKSPACE);
+    setLoadingWorkspace(Boolean(user && activeWeddingId));
+    setActiveInvites([]);
+    setPreviewingPublic(false);
+    setAuditLogs([]);
+    setAuditCursor(null);
+    setAuditHasMore(false);
+    setBackupReady(false);
+    setHasPendingWrites(false);
+    setLastSyncedAt(null);
+    pendingSourcesRef.current = {};
+    setWorkspaceError(null);
+  }, [session, isLocalAutostart]);
+
   useEffect(() => {
     if (isLocalAutostart || !authReady || !user || !activeWeddingId) return;
+    let disposed = false;
+    const active = () => !disposed && currentSession.current === session;
+    const ready = new Set<string>();
+    const required = ['wedding', 'invitation', ...BACKUP_COLLECTION_META.map(m => m.key)];
     setLoadingWorkspace(true);
     setWorkspaceLoadTimedOut(false);
     setWorkspaceError(null);
 
     const workspaceTimer = window.setTimeout(() => {
+      if (!active()) return;
       setWorkspaceLoadTimedOut(true);
       setLoadingWorkspace(false);
       setWorkspaceError(
@@ -553,18 +581,19 @@ function WeddingPlannerApp() {
       );
     }, 12000);
 
-    const onSubError = (err?: unknown) => {
-      const msg = err instanceof Error ? err.message : String(err || '');
-      if (msg.includes('permission-denied') || msg.includes('Missing or insufficient permissions')) {
-        setWorkspaceError(
-          'ไม่มีสิทธิ์เข้าถึงบางส่วนของข้อมูล (permission-denied) กรุณาอัปเดตและกด Publish กฎในไฟล์ firestore.rules บน Firebase Console ให้เป็นเวอร์ชันล่าสุด'
-        );
-      } else {
-        setWorkspaceError('ไม่สามารถซิงก์ข้อมูลบางส่วนได้ กรุณาตรวจสอบสิทธิ์สมาชิกหรือการเชื่อมต่อ');
-      }
+    const onSubError = (source: string) => (err: unknown) => {
+      if (!active()) return;
+      ready.delete(source);
+      if (required.includes(source)) setBackupReady(false);
+      const path = source === 'wedding' ? 'weddings' : source === 'invitation' ? 'publicInvitations' : source;
+      setWorkspaceError(firestoreMessage(err, 'list', path));
     };
 
     const reportMeta = (sourceKey: string) => (meta: SnapshotSyncMeta) => {
+      if (!active()) return;
+      if (meta.fromCache || meta.hasPendingWrites) ready.delete(sourceKey);
+      else ready.add(sourceKey);
+      setBackupReady(required.every(key => ready.has(key)));
       pendingSourcesRef.current[sourceKey] = meta.hasPendingWrites;
       const anyPending = Object.values(pendingSourcesRef.current).some(Boolean);
       setHasPendingWrites(anyPending);
@@ -577,6 +606,7 @@ function WeddingPlannerApp() {
       subscribeWeddingDoc(
         activeWeddingId,
         (w) => {
+          if (!active()) return;
           window.clearTimeout(workspaceTimer);
           setWorkspace((prev) => ({ ...prev, wedding: w }));
           setLoadingWorkspace(false);
@@ -586,183 +616,56 @@ function WeddingPlannerApp() {
           }
         },
         (err) => {
+          if (!active()) return;
           window.clearTimeout(workspaceTimer);
+          setWorkspace(EMPTY_WORKSPACE);
           setLoadingWorkspace(false);
-          onSubError(err);
+          onSubError('wedding')(err);
         },
         reportMeta('wedding')
       ),
-      subscribeSubcollection<WeddingMember>(
-        `weddings/${activeWeddingId}/members`,
-        50,
-        (members) => setWorkspace((prev) => ({ ...prev, members })),
-        onSubError,
-        reportMeta('members')
-      ),
-      subscribeSubcollection<TaskItem>(
-        `weddings/${activeWeddingId}/tasks`,
-        200,
-        (tasks) => setWorkspace((prev) => ({ ...prev, tasks })),
-        onSubError,
-        reportMeta('tasks')
-      ),
-      subscribeSubcollection<CeremonyItem>(
-        `weddings/${activeWeddingId}/ceremonies`,
-        40,
-        (ceremonies) => setWorkspace((prev) => ({ ...prev, ceremonies })),
-        onSubError,
-        reportMeta('ceremonies')
-      ),
-      subscribeSubcollection<BudgetItem>(
-        `weddings/${activeWeddingId}/budgetItems`,
-        200,
-        (budgetItems) => setWorkspace((prev) => ({ ...prev, budgetItems })),
-        onSubError,
-        reportMeta('budgetItems')
-      ),
-      subscribeSubcollection<OutboundEnvelopeItem>(
-        `weddings/${activeWeddingId}/outboundEnvelopes`,
-        200,
-        (outboundEnvelopes) => setWorkspace((prev) => ({ ...prev, outboundEnvelopes })),
-        onSubError,
-        reportMeta('outboundEnvelopes')
-      ),
-      subscribeSubcollection<AuspiciousItem>(
-        `weddings/${activeWeddingId}/auspiciousItems`,
-        100,
-        (auspiciousItems) => setWorkspace((prev) => ({ ...prev, auspiciousItems })),
-        onSubError,
-        reportMeta('auspiciousItems')
-      ),
-      subscribeSubcollection<GuestItem>(
-        `weddings/${activeWeddingId}/guests`,
-        500,
-        (guests) => setWorkspace((prev) => ({ ...prev, guests })),
-        onSubError,
-        reportMeta('guests')
-      ),
-      subscribeSubcollection<SeatingTable>(
-        `weddings/${activeWeddingId}/tables`,
-        100,
-        (tables) => setWorkspace((prev) => ({ ...prev, tables })),
-        onSubError,
-        reportMeta('tables')
-      ),
-      subscribeSubcollection<VendorItem>(
-        `weddings/${activeWeddingId}/vendors`,
-        100,
-        (vendors) => setWorkspace((prev) => ({ ...prev, vendors })),
-        onSubError,
-        reportMeta('vendors')
-      ),
-      subscribeSubcollection<ScheduleItem>(
-        `weddings/${activeWeddingId}/scheduleItems`,
-        150,
-        (scheduleItems) => setWorkspace((prev) => ({ ...prev, scheduleItems })),
-        onSubError,
-        reportMeta('scheduleItems')
-      ),
-      subscribeSubcollection<DayOpItem>(
-        `weddings/${activeWeddingId}/dayOps`,
-        150,
-        (dayOps) => setWorkspace((prev) => ({ ...prev, dayOps })),
-        onSubError,
-        reportMeta('dayOps')
-      ),
-      subscribeSubcollection<PostWeddingItem>(
-        `weddings/${activeWeddingId}/postItems`,
-        100,
-        (postItems) => setWorkspace((prev) => ({ ...prev, postItems })),
-        onSubError,
-        reportMeta('postItems')
-      ),
-      subscribeSubcollection<HelperItem>(
-        `weddings/${activeWeddingId}/helpers`,
-        150,
-        (helpers) => setWorkspace((prev) => ({ ...prev, helpers })),
-        onSubError,
-        reportMeta('helpers')
-      ),
-      subscribeSubcollection<TravelGroupItem>(
-        `weddings/${activeWeddingId}/travelGroups`,
-        150,
-        (travelGroups) => setWorkspace((prev) => ({ ...prev, travelGroups })),
-        onSubError,
-        reportMeta('travelGroups')
-      ),
-      subscribeSubcollection<ShuttleItem>(
-        `weddings/${activeWeddingId}/shuttles`,
-        100,
-        (shuttles) => setWorkspace((prev) => ({ ...prev, shuttles })),
-        onSubError,
-        reportMeta('shuttles')
-      ),
-      subscribeSubcollection<PhotoShotItem>(
-        `weddings/${activeWeddingId}/photoShots`,
-        250,
-        (photoShots) => setWorkspace((prev) => ({ ...prev, photoShots })),
-        onSubError,
-        reportMeta('photoShots')
-      ),
-      subscribeSubcollection<MorningPrepItem>(
-        `weddings/${activeWeddingId}/morningPrepItems`,
-        150,
-        (morningPrepItems) => setWorkspace((prev) => ({ ...prev, morningPrepItems })),
-        onSubError,
-        reportMeta('morningPrepItems')
-      ),
-      subscribeSubcollection<PostDocItem>(
-        `weddings/${activeWeddingId}/postDocItems`,
-        150,
-        (postDocItems) => setWorkspace((prev) => ({ ...prev, postDocItems })),
-        onSubError,
-        reportMeta('postDocItems')
-      ),
-      subscribeSubcollection<DecisionItem>(
-        `weddings/${activeWeddingId}/decisions`,
-        150,
-        (decisions) => setWorkspace((prev) => ({ ...prev, decisions })),
-        onSubError,
-        reportMeta('decisions')
-      ),
-      subscribeSubcollection<EmergencyKitItem>(
-        `weddings/${activeWeddingId}/emergencyKitItems`,
-        200,
-        (emergencyKitItems) => setWorkspace((prev) => ({ ...prev, emergencyKitItems })),
-        onSubError,
-        reportMeta('emergencyKitItems')
-      ),
-      subscribeSubcollection<GiftTrackerItem>(
-        `weddings/${activeWeddingId}/giftTrackers`,
-        100,
-        (giftTrackers) => setWorkspace((prev) => ({ ...prev, giftTrackers })),
-        onSubError,
-        reportMeta('giftTrackers')
+      // Backups and replacement previews must cover the entire private workspace.
+      ...['members' as const, ...BACKUP_COLLECTION_META.map(m => m.key)].map(key =>
+        subscribeSubcollection<WorkspaceState[typeof key][number]>(
+          `weddings/${activeWeddingId}/${key}`,
+          null,
+          rows => {
+            if (active()) setWorkspace(prev => ({ ...prev, [key]: rows }));
+          },
+          err => {
+            if (!active()) return;
+            setWorkspace(prev => ({ ...prev, [key]: [] }));
+            onSubError(key)(err);
+          },
+          reportMeta(key)
+        )
       ),
       subscribePublicInvitation(
         activeWeddingId,
-        (invitation) => setWorkspace((prev) => ({ ...prev, invitation })),
-        onSubError
+        invitation => { if (active()) setWorkspace(prev => ({ ...prev, invitation })); },
+        onSubError('invitation'),
+        reportMeta('invitation')
       ),
       subscribeSubcollection<PublicRsvpDoc>(
         `publicInvitations/${activeWeddingId}/rsvps`,
         300,
-        (rsvps) => setWorkspace((prev) => ({ ...prev, rsvps })),
-        onSubError
+        rsvps => { if (active()) setWorkspace(prev => ({ ...prev, rsvps })); },
+        onSubError('rsvps')
       ),
       subscribeSubcollection<GuestbookWishDoc>(
         `publicInvitations/${activeWeddingId}/guestbook`,
         100,
-        (guestbook) => setWorkspace((prev) => ({ ...prev, guestbook })),
-        onSubError
+        guestbook => { if (active()) setWorkspace(prev => ({ ...prev, guestbook })); },
+        onSubError('guestbook')
       ),
     ];
 
     return () => {
+      disposed = true;
       window.clearTimeout(workspaceTimer);
       unsubs.forEach((fn) => fn());
     };
-  }, [isLocalAutostart, authReady, user, activeWeddingId, reloadSeed]);
+  }, [isLocalAutostart, authReady, user, activeWeddingId, session]);
 
   const currentUserId = isLocalAutostart ? 'local-owner' : user?.uid ?? '';
   const currentUserDisplayName = isLocalAutostart
@@ -779,7 +682,6 @@ function WeddingPlannerApp() {
     }
     const member = workspace.members.find((m) => m.userId === currentUserId);
     if (member) return member.role;
-    if (workspace.wedding?.ownerId === currentUserId) return 'owner';
     return 'viewer';
   }, [isLocalAutostart, previewRoleParam, workspace.members, workspace.wedding, currentUserId]);
 
@@ -801,17 +703,18 @@ function WeddingPlannerApp() {
           25,
           reset ? null : auditCursor
         );
+        if (currentSession.current !== session) return;
         setAuditLogs((prev) => (reset ? res.items : [...prev, ...res.items]));
         setAuditCursor(res.lastDoc);
         setAuditHasMore(res.hasMore);
       } catch (err) {
-        console.warn('Could not load audit logs:', err);
+        if (currentSession.current === session) setWorkspaceError('โหลดประวัติการแก้ไขไม่สำเร็จ กรุณาลองใหม่');
       } finally {
         setAuditLoading(false);
         setAuditLoadingMore(false);
       }
     },
-    [isLocalAutostart, activeWeddingId, currentRole, auditCursor]
+    [isLocalAutostart, activeWeddingId, currentRole, auditCursor, session]
   );
 
   useEffect(() => {
@@ -1126,6 +1029,8 @@ function WeddingPlannerApp() {
       return;
     }
     const newId = await appendAuditLog(wedding.id, draft);
+    if (currentSession.current !== session) return;
+    if (!newId) setWorkspaceError('บันทึกข้อมูลแล้ว แต่บันทึกประวัติการแก้ไขไม่ได้ กรุณาอย่ากดบันทึกซ้ำ');
     if (newId && activeSection === 'audit-log') {
       setAuditLogs((prev) => [{ id: newId, ...draft }, ...prev]);
     }
@@ -1264,7 +1169,7 @@ function WeddingPlannerApp() {
         return { ...prev, [colKey]: nextArr };
       });
     } else {
-      await upsertSubItemWithId(wedding.id, entry.collectionName, entry.entityId, restoreData);
+      await revertSubItem(wedding.id, entry.collectionName, entry.entityId, restoreData, entry.action === 'delete');
     }
 
     await recordAudit({
@@ -1280,6 +1185,9 @@ function WeddingPlannerApp() {
   };
 
   const handleExecuteRestore = async (payload: WeddingBackupPayload, mode: RestoreMode) => {
+    if (!isLocalAutostart && (!backupReady || !isOnline || hasPendingWrites)) {
+      throw new Error('กรุณารอให้ข้อมูลซิงก์ครบทุกหมวดก่อนกู้คืน');
+    }
     if (!isOwner) {
       return {
         succeeded: 0,
@@ -1974,8 +1882,25 @@ function WeddingPlannerApp() {
           actorName={currentUserDisplayName}
           onSaveDecision={(id, data) => mutateSub<DecisionItem>('decisions', 'decisions', id, data)}
           onDeleteDecision={(id) => removeSub<DecisionItem>('decisions', 'decisions', id)}
-          onCreateFollowUpTask={(task) => mutateSub<TaskItem>('tasks', 'tasks', null, task)}
-          onCreateFollowUpBudget={(b) => mutateSub<BudgetItem>('budgetItems', 'budgetItems', null, b)}
+          onResolve={async ({ decision, task, budget }) => {
+            const { id, ...fields } = decision;
+            if (isLocalAutostart) {
+              await mutateSub<DecisionItem>('decisions', 'decisions', id, fields);
+              if (task) await mutateSub<TaskItem>('tasks', 'tasks', null, task);
+              if (budget) await mutateSub<BudgetItem>('budgetItems', 'budgetItems', null, budget);
+              return;
+            }
+            const budgetId = await saveResolution(wedding.id, { decision, task, budget });
+            await recordAudit({
+              category: 'decisions', collectionName: 'decisions', entityId: id,
+              entityLabel: decision.title, action: 'update',
+              before: { ...workspace.decisions.find(d => d.id === id) }, after: fields,
+            });
+            if (budget) await recordAudit({
+              category: 'budget', collectionName: 'budgetItems', entityId: budgetId,
+              entityLabel: budget.title, action: 'create', after: { ...budget },
+            });
+          }}
         />
       )}
 
@@ -2120,6 +2045,7 @@ function WeddingPlannerApp() {
 
       {activeSection === 'backup' && (
         <BackupView
+          ready={isLocalAutostart || (backupReady && isOnline && !hasPendingWrites)}
           workspace={workspace}
           role={currentRole}
           onMarkBackupDone={async (isoTimestamp) => {
@@ -2134,7 +2060,7 @@ function WeddingPlannerApp() {
           members={workspace.members}
           currentUserId={currentUserId}
           isOwner={isOwner}
-          activeInvites={activeInvites}
+          activeInvites={activeInvites.filter(inv => inv.weddingId === wedding.id && inv.ownerId === currentUserId)}
           onCreateInvite={async (role, label) => {
             const cleanLabel = label || (role === 'editor' ? 'ผู้ช่วยแก้ไขงาน' : 'ผู้ดูข้อมูล');
             if (isLocalAutostart) {
@@ -2168,6 +2094,7 @@ function WeddingPlannerApp() {
               role,
               label
             );
+            if (currentSession.current !== session) return;
             setActiveInvites((prev) => [created, ...prev]);
             await recordAudit({
               category: 'members',
