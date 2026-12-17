@@ -89,6 +89,7 @@ export interface WeddingBackupPayload {
   schemaVersion: number;
   exportedAt: string;
   weddingTitle: string;
+  missingCollections?: BackupCollectionKey[];
   counts: Record<BackupCollectionKey, number>;
   wedding: BackupWeddingConfig;
   publicInvitation: Omit<PublicInvitationDoc, 'weddingId' | 'updatedAt'> | null;
@@ -102,6 +103,9 @@ export interface BackupSourceState extends BackupCollections {
 
 const FORBIDDEN_BACKUP_KEYS = new Set([
   'ownerId',
+  '__proto__',
+  'constructor',
+  'prototype',
   'createdAt',
   'updatedAt',
   'editToken',
@@ -306,6 +310,7 @@ export function validateBackupPayload(rawText: string): BackupValidationResult {
     return { ok: false, error: 'ไม่พบชุดข้อมูลหมวดหมู่ (collections) ในไฟล์สำรอง' };
   }
 
+  const missingCollections: BackupCollectionKey[] = [];
   const rawCols = obj.collections as Record<string, unknown>;
   const collections = {} as BackupCollections;
   const counts = {} as Record<BackupCollectionKey, number>;
@@ -314,6 +319,7 @@ export function validateBackupPayload(rawText: string): BackupValidationResult {
     const val = rawCols[meta.key];
     // Allow newer optional collections to be missing in older valid v1 files, defaulting to []
     if (val === undefined) {
+      missingCollections.push(meta.key);
       collections[meta.key] = [] as never;
       counts[meta.key] = 0;
       continue;
@@ -324,6 +330,7 @@ export function validateBackupPayload(rawText: string): BackupValidationResult {
         error: `หมวด "${meta.label}" (${meta.key}) ในไฟล์สำรองมีรูปแบบไม่ถูกต้อง (ต้องเป็นรายการ Array)`,
       };
     }
+    const ids = new Set<string>();
     const cleanArr: Record<string, unknown>[] = [];
     for (let i = 0; i < val.length; i += 1) {
       const row = val[i];
@@ -340,12 +347,23 @@ export function validateBackupPayload(rawText: string): BackupValidationResult {
           error: `พบรหัสรายการ (id) ไม่ถูกต้องในหมวด "${meta.label}" ลำดับที่ ${i + 1}`,
         };
       }
+      if (ids.has(rowObj.id)) {
+        return { ok: false, error: `พบรหัสรายการซ้ำในหมวด ${meta.label} ลำดับที่ ${i + 1}` };
+      }
+      ids.add(rowObj.id);
       cleanArr.push(stripForbiddenKeys(rowObj));
+    }
+    const recorded = (obj.counts as Record<string, unknown> | undefined)?.[meta.key];
+    if (recorded !== undefined && recorded !== cleanArr.length) {
+      return { ok: false, error: `จำนวนรายการในหมวด ${meta.label} ไม่ตรงกับไฟล์สำรอง` };
     }
     collections[meta.key] = cleanArr as never;
     counts[meta.key] = cleanArr.length;
   }
 
+  if (missingCollections.length === BACKUP_COLLECTION_META.length) {
+    return { ok: false, error: 'ไฟล์ไม่มีหมวดข้อมูลที่รองรับ' };
+  }
   const sanitizedWedding = stripForbiddenKeys(weddingObj) as unknown as BackupWeddingConfig;
   const publicInvitation =
     obj.publicInvitation && typeof obj.publicInvitation === 'object' && !Array.isArray(obj.publicInvitation)
@@ -366,6 +384,7 @@ export function validateBackupPayload(rawText: string): BackupValidationResult {
           ? obj.weddingTitle
           : sanitizedWedding.coupleNames,
       counts,
+      missingCollections,
       wedding: sanitizedWedding,
       publicInvitation,
       collections,
@@ -394,11 +413,26 @@ export function computeBackupDiffSummary(
 
 export type RestoreMode = 'merge' | 'replace';
 
+export function assertSafeRestore(payload: WeddingBackupPayload, mode: RestoreMode) {
+  if (mode === 'replace' && (payload.missingCollections?.length ||
+    BACKUP_COLLECTION_META.some(({ key }) => !Array.isArray(payload.collections[key])))) {
+    throw new Error('ไฟล์ขาดบางหมวด ใช้ได้เฉพาะโหมดรวมข้อมูลเพื่อป้องกันการลบโดยไม่ตั้งใจ');
+  }
+}
+
+export function countRestoreDeletes(current: BackupSourceState, payload: WeddingBackupPayload) {
+  return BACKUP_COLLECTION_META.reduce((count, { key }) => {
+    const keep = new Set(payload.collections[key].map(row => row.id));
+    return count + current[key].filter(row => !keep.has(row.id)).length;
+  }, 0);
+}
+
 export function applyBackupToLocalState<T extends BackupSourceState>(
   current: T,
   payload: WeddingBackupPayload,
   mode: RestoreMode
 ): { nextState: T; restoredCount: number } {
+  assertSafeRestore(payload, mode);
   let restoredCount = 0;
   const nextCollections = {} as BackupCollections;
 
