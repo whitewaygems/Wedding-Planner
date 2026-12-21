@@ -11,6 +11,7 @@ export const AUDIT_CATEGORY_LABELS: Record<AuditCategory, string> = {
   members: 'สมาชิกและสิทธิ์',
   'gifts-cards': 'การ์ดและของชำร่วย',
   'emergency-kit': 'ชุดฉุกเฉินวันงาน',
+  'venue-compare': 'เปรียบเทียบสถานที่',
   'backup-restore': 'สำรอง/กู้คืนข้อมูล',
 };
 
@@ -75,6 +76,15 @@ export const AUDIT_FIELD_LABELS: Record<string, string> = {
   receivedQty: 'จำนวนที่รับแล้ว',
   distributedQty: 'จำนวนที่แจกแล้ว',
   prepared: 'เตรียมแล้ว',
+  packageName: 'ชื่อแพ็กเกจ',
+  basePrice: 'ราคาแพ็กเกจตั้งต้น (บาท)',
+  priceIsPlusPlus: 'ราคาแบบ ++',
+  includedGuests: 'จำนวนแขกในแพ็กเกจ',
+  extraGuestPrice: 'ราคาแขกเพิ่ม (บาท/ท่าน)',
+  timeSlotLabel: 'ช่วงเวลาจัดงาน',
+  foodStyle: 'รูปแบบอาหาร',
+  inclusions: 'รายการรวม/จ่ายเพิ่ม/หาเอง',
+  extraFees: 'ค่านำเข้าและค่าใช้จ่ายเพิ่มเติม',
   notes: 'หมายเหตุ',
 };
 
@@ -214,6 +224,7 @@ const REVERTABLE_UPDATE_COLLECTIONS = new Set([
   'outboundEnvelopes',
   'guests',
   'vendors',
+  'venueComparisons',
 ]);
 
 const REVERTABLE_DELETE_COLLECTIONS = new Set([
@@ -221,6 +232,7 @@ const REVERTABLE_DELETE_COLLECTIONS = new Set([
   'outboundEnvelopes',
   'guests',
   'vendors',
+  'venueComparisons',
   'auspiciousItems',
   'decisions',
   'emergencyKitItems',

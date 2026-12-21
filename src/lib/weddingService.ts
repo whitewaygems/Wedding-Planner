@@ -49,6 +49,7 @@ import {
   TravelGroupItem,
   UserMembership,
   VendorItem,
+  VenueComparisonItem,
   WeddingDoc,
   WeddingMember,
 } from '../types/wedding';
@@ -1052,6 +1053,7 @@ export type WorkspaceState = {
   decisions: DecisionItem[];
   emergencyKitItems: EmergencyKitItem[];
   giftTrackers: GiftTrackerItem[];
+  venueComparisons: VenueComparisonItem[];
   invitation: PublicInvitationDoc | null;
   rsvps: PublicRsvpDoc[];
   guestbook: GuestbookWishDoc[];

@@ -126,6 +126,7 @@ function makeBaseState(): BackupSourceState {
     decisions: [],
     emergencyKitItems: [],
     giftTrackers: [],
+    venueComparisons: [],
   };
 }
 

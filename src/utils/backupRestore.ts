@@ -20,6 +20,7 @@ import {
   TaskItem,
   TravelGroupItem,
   VendorItem,
+  VenueComparisonItem,
   WeddingDoc,
 } from '../types/wedding';
 import { buildCsvContent } from './thaiFormat';
@@ -48,6 +49,7 @@ export interface BackupCollections {
   decisions: DecisionItem[];
   emergencyKitItems: EmergencyKitItem[];
   giftTrackers: GiftTrackerItem[];
+  venueComparisons: VenueComparisonItem[];
 }
 
 export type BackupCollectionKey = keyof BackupCollections;
@@ -66,6 +68,7 @@ export const BACKUP_COLLECTION_META: {
   { key: 'guests', label: 'รายชื่อแขกและเงินซอง', csvFile: 'guests.csv' },
   { key: 'tables', label: 'ผังโต๊ะ', csvFile: 'tables.csv' },
   { key: 'giftTrackers', label: 'การ์ดและของชำร่วย', csvFile: 'cards-favors.csv' },
+  { key: 'venueComparisons', label: 'เปรียบเทียบสถานที่จัดงาน', csvFile: 'venue-comparisons.csv' },
   { key: 'vendors', label: 'ผู้ให้บริการ', csvFile: 'vendors.csv' },
   { key: 'helpers', label: 'ทีมผู้ช่วยงาน', csvFile: 'helpers.csv' },
   { key: 'travelGroups', label: 'ที่พักและเดินทางญาติ', csvFile: 'travel-groups.csv' },
@@ -213,6 +216,7 @@ export function createBackupPayload(
     decisions: sanitizeItems(source.decisions || []),
     emergencyKitItems: sanitizeItems(source.emergencyKitItems || []),
     giftTrackers: sanitizeItems(source.giftTrackers || []),
+    venueComparisons: sanitizeItems(source.venueComparisons || []),
   };
 
   const counts = {} as Record<BackupCollectionKey, number>;
@@ -698,6 +702,42 @@ export function buildCategoryCsvMap(source: BackupSourceState): {
           g.distributedQty,
           Math.max(0, g.receivedQty - g.distributedQty),
           g.notes,
+        ])
+      ),
+    },
+    {
+      key: 'venueComparisons',
+      label: 'เปรียบเทียบสถานที่จัดงาน',
+      filename: 'venue-comparisons.csv',
+      rowCount: (source.venueComparisons || []).length,
+      csv: buildCsvContent(
+        [
+          'สถานที่',
+          'แพ็กเกจ',
+          'ทำเล',
+          'สถานะ',
+          'ราคาตั้งต้น',
+          'Net/++',
+          'รองรับแขก(ในแพ็ก)',
+          'เพิ่มแขก(บาท/ท่าน)',
+          'ช่วงเวลาจัดงาน',
+          'รูปแบบอาหาร',
+          'มัดจำ',
+          'หมายเหตุ',
+        ],
+        (source.venueComparisons || []).map((v) => [
+          v.name,
+          v.packageName,
+          v.location,
+          v.status,
+          v.basePrice,
+          v.priceIsPlusPlus ? `++ (${v.serviceChargePct}%+${v.vatPct}%)` : 'Net',
+          v.includedGuests,
+          v.extraGuestPrice,
+          v.timeSlotLabel,
+          v.foodStyle,
+          v.depositAmount,
+          v.notes,
         ])
       ),
     },

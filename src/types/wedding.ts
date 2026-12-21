@@ -63,6 +63,7 @@ export type NavSection =
   | 'morning-prep'
   | 'emergency-kit'
   | 'invitation'
+  | 'venue-compare'
   | 'vendors'
   | 'wedding-day'
   | 'registration'
@@ -195,6 +196,7 @@ export type AuditCategory =
   | 'members'
   | 'gifts-cards'
   | 'emergency-kit'
+  | 'venue-compare'
   | 'backup-restore';
 
 export type AuditAction = 'create' | 'update' | 'delete' | 'revert';
@@ -490,6 +492,75 @@ export interface VendorItem {
   cons: string;
   questions: VendorQuestion[];
   notes: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type VenueComparisonStatus =
+  | 'considering'
+  | 'visited'
+  | 'shortlisted'
+  | 'selected'
+  | 'rejected';
+
+export type VenueInclusionCategory =
+  | 'food'
+  | 'mc_av'
+  | 'ceremony_steps'
+  | 'ceremony_items'
+  | 'decor'
+  | 'facilities';
+
+export type VenueInclusionStatus = 'included' | 'addon' | 'missing' | 'not_needed';
+
+export interface VenueInclusionEntry {
+  id: string;
+  category: VenueInclusionCategory;
+  name: string;
+  status: VenueInclusionStatus;
+  extraCost: number;
+  note: string;
+}
+
+export interface VenueExtraFee {
+  id: string;
+  label: string;
+  amount: number;
+}
+
+export interface VenueComparisonItem {
+  id: string;
+  name: string;
+  packageName: string;
+  location: string;
+  status: VenueComparisonStatus;
+  contactName: string;
+  phone: string;
+  websiteUrl: string;
+  maxCapacity: number;
+  parkingSpaces: string;
+  timeSlotLabel: string;
+  setupTime: string;
+  eventStartTime: string;
+  eventEndTime: string;
+  includedHours: number;
+  overtimeRatePerHour: number;
+  estimatedOvertimeHours: number;
+  foodStyle: string;
+  foodSummary: string;
+  basePrice: number;
+  priceIsPlusPlus: boolean;
+  serviceChargePct: number;
+  vatPct: number;
+  includedGuests: number;
+  extraGuestPrice: number;
+  depositAmount: number;
+  inclusions: VenueInclusionEntry[];
+  extraFees: VenueExtraFee[];
+  pros: string;
+  cons: string;
+  notes: string;
+  budgetSyncedId: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -828,4 +899,17 @@ export const POST_DOC_CATEGORIES: PostDocCategory[] = [
   'ยานพาหนะ',
   'ที่อยู่อาศัย/สัญญาเช่า',
   'บัญชีออนไลน์',
+];
+
+export const VENUE_INCLUSION_CATEGORIES: {
+  id: VenueInclusionCategory;
+  label: string;
+  shortLabel: string;
+}[] = [
+  { id: 'food', label: 'อาหารและเครื่องดื่ม', shortLabel: 'อาหาร/เครื่องดื่ม' },
+  { id: 'mc_av', label: 'พิธีกร นายพิธี และเครื่องเสียง', shortLabel: 'พิธีกร/เครื่องเสียง' },
+  { id: 'ceremony_steps', label: 'ขั้นตอนพิธีการที่รองรับ', shortLabel: 'ขั้นตอนพิธีการ' },
+  { id: 'ceremony_items', label: 'สิ่งของที่ต้องใช้ในทุกพิธีการ', shortLabel: 'สิ่งของในพิธี' },
+  { id: 'decor', label: 'การตกแต่งสถานที่และดอกไม้', shortLabel: 'การตกแต่ง' },
+  { id: 'facilities', label: 'ห้องพัก สิ่งอำนวยความสะดวก และสิทธิ์เสริม', shortLabel: 'ห้องพัก/สิทธิ์เสริม' },
 ];

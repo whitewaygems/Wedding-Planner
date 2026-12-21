@@ -74,6 +74,7 @@ import {
   TravelGroupItem,
   UserMembership,
   VendorItem,
+  VenueComparisonItem,
   WeddingDoc,
   WeddingMember,
 } from './types/wedding';
@@ -121,6 +122,7 @@ import { MorningPrepView } from './components/views/MorningPrepView';
 import { InvitationEditorView } from './components/views/InvitationEditorView';
 import { PublicInvitationPage } from './components/views/PublicInvitationPage';
 import { VendorsView } from './components/views/VendorsView';
+import { VenueComparisonView } from './components/views/VenueComparisonView';
 import { WeddingDayView } from './components/views/WeddingDayView';
 import { RegistrationView } from './components/views/RegistrationView';
 import { PostWeddingView } from './components/views/PostWeddingView';
@@ -155,6 +157,7 @@ const EMPTY_WORKSPACE: WorkspaceState = {
   decisions: [],
   emergencyKitItems: [],
   giftTrackers: [],
+  venueComparisons: [],
   invitation: null,
   rsvps: [],
   guestbook: [],
@@ -165,6 +168,7 @@ const AUDITED_COLLECTION_CATEGORY: Partial<Record<string, AuditCategory>> = {
   outboundEnvelopes: 'outbound-envelopes',
   guests: 'guests',
   vendors: 'vendors',
+  venueComparisons: 'venue-compare',
   auspiciousItems: 'auspicious',
   decisions: 'decisions',
   emergencyKitItems: 'emergency-kit',
@@ -272,6 +276,7 @@ function createLocalTemplateWorkspace(input: CreateWeddingInput): WorkspaceState
     decisions: [],
     emergencyKitItems: [],
     giftTrackers: [],
+    venueComparisons: [],
     invitation: {
       weddingId,
       theme: 'rose-cream',
@@ -1606,6 +1611,83 @@ function WeddingPlannerApp() {
               return;
             }
             await deleteGuestbookWish(wedding.id, wishId);
+          }}
+        />
+      )}
+
+      {activeSection === 'venue-compare' && (
+        <VenueComparisonView
+          wedding={wedding}
+          venues={workspace.venueComparisons}
+          guests={workspace.guests}
+          budgetItems={workspace.budgetItems}
+          canEdit={canEdit}
+          onSaveVenue={(id, data) =>
+            mutateSub<VenueComparisonItem>('venueComparisons', 'venueComparisons', id, data)
+          }
+          onDeleteVenue={(id) =>
+            removeSub<VenueComparisonItem>('venueComparisons', 'venueComparisons', id)
+          }
+          onSyncToBudget={async (venue, existingBudgetId, amount, modeLabel) => {
+            let syncedId: string;
+            const title = venue.packageName
+              ? `สถานที่จัดงาน: ${venue.name} (${venue.packageName})`.slice(0, 200)
+              : `สถานที่จัดงาน: ${venue.name}`.slice(0, 200);
+            if (existingBudgetId) {
+              const existing = workspace.budgetItems.find((b) => b.id === existingBudgetId);
+              syncedId = await mutateSubReturningId<BudgetItem>(
+                'budgetItems',
+                'budgetItems',
+                existingBudgetId,
+                {
+                  category: existing?.category || 'สถานที่',
+                  title: existing?.title || title,
+                  estimatedAmount: existing?.estimatedAmount || amount,
+                  actualAmount: amount,
+                  paidAmount: existing?.paidAmount || 0,
+                  payer: existing?.payer || 'กองกลาง',
+                  payerType: existing?.payerType || 'joint',
+                  payerDetail: existing?.payerDetail || '',
+                  splitParty1Pct: existing?.splitParty1Pct ?? null,
+                  dueDate: existing?.dueDate || '',
+                  vendorName: venue.name.slice(0, 160),
+                  notes: `อัปเดตจากตารางเปรียบเทียบสถานที่ (${modeLabel})`.slice(0, 1000),
+                  installments: existing?.installments || [],
+                }
+              );
+            } else {
+              syncedId = await mutateSubReturningId<BudgetItem>('budgetItems', 'budgetItems', null, {
+                category: 'สถานที่',
+                title,
+                estimatedAmount: amount,
+                actualAmount: amount,
+                paidAmount: 0,
+                payer: 'กองกลาง',
+                payerType: 'joint',
+                payerDetail: '',
+                splitParty1Pct: null,
+                dueDate: '',
+                vendorName: venue.name.slice(0, 160),
+                notes: `ส่งจากตารางเปรียบเทียบสถานที่ (${modeLabel})`.slice(0, 1000),
+                installments: [],
+              });
+            }
+            const { id: _vid, createdAt: _c, updatedAt: _u, ...venueFields } = venue;
+            await mutateSub<VenueComparisonItem>('venueComparisons', 'venueComparisons', venue.id, {
+              ...venueFields,
+              budgetSyncedId: syncedId,
+            });
+          }}
+          onSelectAsWeddingVenue={async (venue) => {
+            await updateWeddingPartial({
+              venueName: venue.name.slice(0, 200),
+              ...(venue.location ? { venueAddress: venue.location.slice(0, 400) } : {}),
+            });
+            const { id: _vid, createdAt: _c, updatedAt: _u, ...venueFields } = venue;
+            await mutateSub<VenueComparisonItem>('venueComparisons', 'venueComparisons', venue.id, {
+              ...venueFields,
+              status: 'selected',
+            });
           }}
         />
       )}

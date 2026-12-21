@@ -609,6 +609,60 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidVenueComparison(data) {
+      return data.keys().hasAll([
+          'name', 'packageName', 'location', 'status', 'contactName', 'phone', 'websiteUrl',
+          'maxCapacity', 'parkingSpaces', 'timeSlotLabel', 'setupTime', 'eventStartTime',
+          'eventEndTime', 'includedHours', 'overtimeRatePerHour', 'estimatedOvertimeHours',
+          'foodStyle', 'foodSummary', 'basePrice', 'priceIsPlusPlus', 'serviceChargePct',
+          'vatPct', 'includedGuests', 'extraGuestPrice', 'depositAmount', 'inclusions',
+          'extraFees', 'pros', 'cons', 'notes', 'budgetSyncedId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'packageName', 'location', 'status', 'contactName', 'phone', 'websiteUrl',
+          'maxCapacity', 'parkingSpaces', 'timeSlotLabel', 'setupTime', 'eventStartTime',
+          'eventEndTime', 'includedHours', 'overtimeRatePerHour', 'estimatedOvertimeHours',
+          'foodStyle', 'foodSummary', 'basePrice', 'priceIsPlusPlus', 'serviceChargePct',
+          'vatPct', 'includedGuests', 'extraGuestPrice', 'depositAmount', 'inclusions',
+          'extraFees', 'pros', 'cons', 'notes', 'budgetSyncedId', 'createdAt', 'updatedAt'
+        ])
+        && isStringBounded(data.name, 1, 160)
+        && isStringBounded(data.packageName, 0, 160)
+        && isStringBounded(data.location, 0, 240)
+        && data.status in ['considering', 'visited', 'shortlisted', 'selected', 'rejected']
+        && isStringBounded(data.contactName, 0, 120)
+        && isStringBounded(data.phone, 0, 40)
+        && isStringBounded(data.websiteUrl, 0, 600)
+        && isNonNegNumber(data.maxCapacity, 50000)
+        && isStringBounded(data.parkingSpaces, 0, 120)
+        && isStringBounded(data.timeSlotLabel, 0, 120)
+        && isStringBounded(data.setupTime, 0, 80)
+        && isStringBounded(data.eventStartTime, 0, 16)
+        && isStringBounded(data.eventEndTime, 0, 16)
+        && isNonNegNumber(data.includedHours, 72)
+        && isNonNegNumber(data.overtimeRatePerHour, 10000000)
+        && isNonNegNumber(data.estimatedOvertimeHours, 24)
+        && isStringBounded(data.foodStyle, 0, 100)
+        && isStringBounded(data.foodSummary, 0, 400)
+        && isNonNegNumber(data.basePrice, 1000000000)
+        && data.priceIsPlusPlus is bool
+        && isNonNegNumber(data.serviceChargePct, 100)
+        && isNonNegNumber(data.vatPct, 100)
+        && isNonNegNumber(data.includedGuests, 50000)
+        && isNonNegNumber(data.extraGuestPrice, 10000000)
+        && isNonNegNumber(data.depositAmount, 1000000000)
+        && isBoundedList(data.inclusions, 60)
+        && (data.inclusions.size() == 0 || data.inclusions[0] is map)
+        && isBoundedList(data.extraFees, 15)
+        && (data.extraFees.size() == 0 || data.extraFees[0] is map)
+        && isStringBounded(data.pros, 0, 800)
+        && isStringBounded(data.cons, 0, 800)
+        && isStringBounded(data.notes, 0, 1500)
+        && isStringBounded(data.budgetSyncedId, 0, 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAuditLog(data) {
       return data.keys().hasAll([
           'actorUid', 'actorName', 'actorEmail', 'category', 'collectionName', 'entityId',
@@ -625,7 +679,8 @@ service cloud.firestore {
         && isStringBounded(data.actorEmail, 0, 200)
         && data.category in [
           'budget', 'outbound-envelopes', 'guests', 'guest-envelopes', 'vendors',
-          'auspicious', 'decisions', 'members', 'gifts-cards', 'emergency-kit', 'backup-restore'
+          'auspicious', 'decisions', 'members', 'gifts-cards', 'emergency-kit',
+          'venue-compare', 'backup-restore'
         ]
         && isStringBounded(data.collectionName, 1, 64)
         && isStringBounded(data.entityId, 1, 128)
@@ -1334,6 +1389,33 @@ service cloud.firestore {
             'unitPrice', 'receivedQty', 'distributedQty', 'countBasis', 'notes', 'budgetSyncedId', 'updatedAt'
           ]);
         allow delete: if isValidId(weddingId) && isValidId(itemId) && canEditWedding(weddingId);
+      }
+
+      // Venue & Package Comparison Calculator (Strictly Private to Wedding Members)
+      match /venueComparisons/{venueId} {
+        allow get: if isValidId(weddingId) && isValidId(venueId) && isWeddingMember(weddingId);
+        allow list: if isValidId(weddingId) && isWeddingMember(weddingId);
+        allow create: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(venueId)
+          && isValidVenueComparison(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId);
+        allow update: if isVerifiedUser()
+          && isValidId(weddingId) && isValidId(venueId)
+          && isValidVenueComparison(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && canEditWedding(weddingId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'packageName', 'location', 'status', 'contactName', 'phone', 'websiteUrl',
+            'maxCapacity', 'parkingSpaces', 'timeSlotLabel', 'setupTime', 'eventStartTime',
+            'eventEndTime', 'includedHours', 'overtimeRatePerHour', 'estimatedOvertimeHours',
+            'foodStyle', 'foodSummary', 'basePrice', 'priceIsPlusPlus', 'serviceChargePct',
+            'vatPct', 'includedGuests', 'extraGuestPrice', 'depositAmount', 'inclusions',
+            'extraFees', 'pros', 'cons', 'notes', 'budgetSyncedId', 'updatedAt'
+          ]);
+        allow delete: if isValidId(weddingId) && isValidId(venueId) && canEditWedding(weddingId);
       }
     }
 

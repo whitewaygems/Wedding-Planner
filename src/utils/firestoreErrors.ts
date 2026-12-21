@@ -4,6 +4,7 @@ const labels: Record<string, string> = {
   giftTrackers: 'การ์ดและของชำร่วย', guests: 'รายชื่อแขก', tables: 'ผังโต๊ะ',
   budgetItems: 'งบประมาณ', outboundEnvelopes: 'ซองที่ต้องจ่าย', tasks: 'เช็กลิสต์',
   ceremonies: 'พิธีการ', auspiciousItems: 'ตารางฤกษ์', vendors: 'ผู้ให้บริการ',
+  venueComparisons: 'เปรียบเทียบสถานที่',
   scheduleItems: 'คิววันงาน', dayOps: 'ทีมวันงาน', postItems: 'หลังแต่งงาน',
   helpers: 'ผู้ช่วย', travelGroups: 'ที่พักและเดินทาง', shuttles: 'รถรับส่ง',
   photoShots: 'รายการถ่ายภาพ', morningPrepItems: 'เตรียมตัวเช้าวันงาน', postDocItems: 'เอกสาร',
